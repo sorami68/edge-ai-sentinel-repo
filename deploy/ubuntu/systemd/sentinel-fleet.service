@@ -1,0 +1,23 @@
+[Unit]
+Description=Edge AI Sentinel · AMR fleet manager
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+User=sentinel
+WorkingDirectory=/opt/edge-sentinel
+EnvironmentFile=/etc/edge-sentinel/sentinel.env
+EnvironmentFile=-/etc/edge-sentinel/mqtt.env
+Environment=SENTINEL_MQTT_HOST=127.0.0.1
+ExecStart=/bin/sh -c 'SENTINEL_MQTT_USER=fleet SENTINEL_MQTT_PASSWORD=$MQTT_FLEET_PASSWORD CELL_KEY_FILE=/etc/sentinel/cell.key SENTINEL_CONFIG=/etc/edge-sentinel/plant.yaml exec /opt/edge-sentinel/.venv/bin/uvicorn apps.amr.fleet_manager:app --host 10.30.0.20 --port 8088'
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/edge-sentinel/var
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/etc/sentinel
+
+[Install]
+WantedBy=multi-user.target

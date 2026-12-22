@@ -1,0 +1,23 @@
+[Unit]
+Description=Edge AI Sentinel · PLC-3 Modbus/TCP simulator
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+User=sentinel
+WorkingDirectory=/opt/edge-sentinel
+EnvironmentFile=/etc/edge-sentinel/sentinel.env
+EnvironmentFile=-/etc/edge-sentinel/mqtt.env
+Environment=SENTINEL_MQTT_HOST=127.0.0.1
+ExecStart=/bin/sh -c 'SENTINEL_MQTT_USER=plc SENTINEL_MQTT_PASSWORD=$MQTT_PLC_PASSWORD exec /opt/edge-sentinel/.venv/bin/python -m apps.plc.plc_sim --host 10.20.1.13 --port 502 --name PLC-3 --enforce'
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/edge-sentinel/var
+ProtectHome=yes
+PrivateTmp=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

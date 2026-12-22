@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge-sentinel
+  labels: {{- include "es.labels" . | nindent 4 }}
+spec:
+  replicas: 1                  # one guard: the gate's rate limit and breaker are per instance
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: edge-sentinel } }
+  template:
+    metadata: { labels: { app: edge-sentinel, role: sentinel } }
+    spec:
+      {{- include "es.pod" . | nindent 6 }}
+      containers:
+        - name: sentinel
+          {{- include "es.ctr" . | nindent 10 }}
+            - { name: var, mountPath: /opt/edge-sentinel/var }
+          command: ["sentinel", "serve", "--host", "0.0.0.0", "--port", "8443"{{ if .Values.sentinel.live }}, "--live"{{ end }}]
+          ports: [{ containerPort: 8443, name: http }]
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 15 }
+          resources: {{- toYaml .Values.sentinel.resources | nindent 12 }}
+        {{- if .Values.syslog.enabled }}
+        - name: syslog
+          {{- include "es.ctr" . | nindent 10 }}
+          command: ["python", "-m", "edgesentinel.collectors.syslog_rx", "--port", "5514"]
+          ports: [{ containerPort: 5514, protocol: UDP, name: syslog }]
+        {{- end }}
+      volumes:
+        - { name: config, configMap: { name: edge-sentinel-config } }
+        - { name: tmp, emptyDir: {} }
+        - { name: var, persistentVolumeClaim: { claimName: edge-sentinel-var } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: edge-sentinel-var }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 10Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: edge-sentinel }
+spec:
+  selector: { app: edge-sentinel }
+  ports: [{ port: 8443, targetPort: http, name: http }]
+{{- if .Values.syslog.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: edge-sentinel-syslog }
+spec:
+  type: NodePort
+  selector: { app: edge-sentinel }
+  ports: [{ port: 5514, targetPort: 5514, protocol: UDP, nodePort: {{ .Values.syslog.nodePort }} }]
+{{- end }}

@@ -1,0 +1,12 @@
+[Unit]
+Description=Edge AI Sentinel · lab plant network (netns ran, veth N2/N3, plant0)
+Before=open5gs-amfd.service open5gs-upfd.service
+After=systemd-networkd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/sentinel-lab-net
+
+[Install]
+WantedBy=multi-user.target

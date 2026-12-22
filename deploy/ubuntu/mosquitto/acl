@@ -1,0 +1,21 @@
+user sentinel
+topic read sentinel/ev/#
+
+user collector
+topic write sentinel/ev/dfw
+topic write sentinel/ev/nftables
+topic write sentinel/ev/idps
+topic write sentinel/ev/suricata
+topic write sentinel/ev/hyperarmor
+topic write sentinel/ev/amf
+topic write sentinel/ev/pfcp
+topic write sentinel/ev/upf_flow
+
+user fleet
+topic write sentinel/ev/robot
+
+user inspection
+topic write sentinel/ev/vision
+
+user plc
+topic write sentinel/ev/plc

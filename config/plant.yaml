@@ -1,0 +1,104 @@
+# Plant topology and Sentinel policy, aligned with demo/edge-ai-sentinel-demo.html.
+# One file drives: the lite simulator, the live lab collectors, the policy gate and the adapters.
+plant:
+  name: plant01
+  plmn: { mcc: "999", mnc: "70" }            # Open5GS 2.7 default test PLMN
+  networks:
+    cams_dnn:   { dnn: internet, subnet: 10.45.0.0/16 }   # cameras on private 5G
+    robots_dnn: { dnn: robots,   subnet: 10.60.8.0/24 }   # AMRs on private 5G (separate DNN/UPF tun)
+    ot:         { subnet: 10.20.1.0/24 }                  # PLC gateway + PLCs
+    apps:       { subnet: 10.30.0.0/24 }                  # inspection AI, recorder, fleet manager, MES
+  services:
+    inspection_ai: { ip: 10.30.0.10, ports: [8554, 8080] }
+    recorder:      { ip: 10.30.0.11, ports: [8554] }
+    fleet_manager: { ip: 10.30.0.20, ports: [8088] }
+    mes:           { ip: 10.30.0.30, ports: [443] }
+    plc_gateway:   { ip: 10.20.1.10, ports: [502] }
+  cameras:
+    count: 24                         # camera-1 .. camera-24
+    imsi_base: "999700000000100"      # camera-N -> imsi_base + N
+    ip_base: 10.45.0.10               # camera-N -> 10.45.0.(10+N)
+  robots:
+    - { name: AMR-1, imsi: "999700000000201", ip: 10.60.8.5 }   # .1 is the DNN gateway on ogstun2
+    - { name: AMR-2, imsi: "999700000000202", ip: 10.60.8.2 }
+    - { name: AGV-3, imsi: "999700000000203", ip: 10.60.8.3 }
+  plcs:
+    - { name: PLC-3, ip: 10.20.1.13, unit: 3, envelope: { register: 40001, min: 0, max: 1200 } }
+  smf: [smf-01, smf-02]
+  gnbs:                               # legitimate N3 peers; a FAR pointing anywhere else is a red flag
+    - { name: gnb-1, n3: 10.10.3.11 }
+    - { name: gnb-2, n3: 10.10.3.12 }
+
+sentinel:
+  # Autonomy ladder: 3 = reversible single-target actions; 2 = proposals only; 1 = scores and alerts; 0 = self-quarantined
+  start_level: 3
+  tier_a:
+    models_dir: models                # produced by `make train` (training/*.py)
+    runtime: auto                     # auto | openvino | onnxruntime | numpy
+    precision: bf16                   # bf16 | int8 | f32  (OpenVINO on AMX)
+    alert_threshold: 0.60
+  tier_b:
+    enabled: true
+    endpoint: http://127.0.0.1:8000/v3   # OpenVINO Model Server (OpenAI API). llama.cpp: http://127.0.0.1:8080/v1
+    model: sentinel-narrator
+    timeout_s: 20
+  correlator:
+    window_s: 60                      # independent signals must coincide within a minute
+    escalate_risk: 70
+    corroboration_s: 10               # a lone signal must persist this long before it is held for a person
+  gate:
+    allowed_autonomous: [quarantine_ip, release_session, safe_stop_robot]
+    person_only: [block_sim, hold_plc_writes, smf_failover, rekey_cell, tag_vm_quarantine, ban_file_hash]
+    never: [write_setpoint, stop_all_vms, publish_policy, disable_safety, change_firewall_rule]
+    ttl_s: 1800                       # "Expires in 30 min unless a person confirms"
+    rate_limit_per_hour: 5
+    circuit_breaker: { entities: 8, window_s: 60 }   # 8+ devices alerting within a minute = burst
+    require_two_signals: true
+    opa_url: ""                       # e.g. http://127.0.0.1:8181/v1/data/sentinel/gate  -> OPA must co-sign every ALLOW
+    independent_sources:              # sources counted as independent evidence groups
+      network: [dfw, idps, suricata, nftables]
+      fiveg_up: [upf_flow]
+      fiveg_cp: [pfcp, amf]
+      robot: [robot]
+      host: [hyperarmor]
+      ai: [vision]
+      process: [plc]
+  approvers:
+    - { name: "On-call OT engineer", id: ot-oncall, totp_secret_env: SENTINEL_TOTP_OT }
+    - { name: "HQ change manager",  id: hq-change, totp_secret_env: SENTINEL_TOTP_HQ }
+
+adapters:
+  # dryrun on any laptop; nsx on VCF; nftables on plain Ubuntu
+  segmentation: dryrun       # dryrun | nsx | nftables | gateway (VMs without NSX: edge-gw router VM)
+  fiveg: dryrun              # dryrun | open5gs
+  fleet: dryrun              # dryrun | http
+  nsx:
+    manager: https://nsx-plant01.lab.example
+    domain: default
+    quarantine_group: SG-Quarantine
+    quarantine_ip_expression: auto       # auto = first IPAddressExpression of the group (created by Terraform)
+    vm_quarantine_tag: { scope: ZT, tag: ZT-Quarantine }
+    verify_tls: true
+  nftables:
+    table: sentinel
+    set: quarantine4
+  gateway:                   # deploy/virtual: edge-gw enforces in nftables; SEG_HELPER / SEG_HELPER_KEY in sentinel.env
+    helper: tcp://10.10.0.1:7444
+    vm_ips:                  # tag_vm_quarantine without NSX tags: quarantine the VM's addresses instead
+      # smf-01 runs inside edge-5gc here: isolating that VM would cut the whole cell, so it stays a ticket
+      edge-apps: [10.30.0.10, 10.30.0.11, 10.30.0.20]
+      edge-ot: [10.20.1.13]
+  open5gs:
+    upf_host: 127.0.0.1
+    ueransim_nr_cli: /opt/UERANSIM/build/nr-cli
+    ran_helper_socket: /run/sentinel-ran.sock   # lab: UEs live in netns 'ran' (deploy/ubuntu/ran_helper.py)
+    dbctl: /usr/local/bin/open5gs-dbctl
+  fleet:
+    url: http://10.30.0.20:8088
+
+bus:
+  backend: memory            # memory | mqtt
+  mqtt: { host: 127.0.0.1, port: 1883, tls: false, topic: sentinel/ev }
+
+audit:
+  path: var/audit.jsonl

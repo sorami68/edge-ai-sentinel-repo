@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edge-sentinel-config
+  labels: {{- include "es.labels" . | nindent 4 }}
+data:
+  # plant.yaml from the chart's files/ (copy config/plant.yaml there and edit), with chart overrides applied
+  plant.yaml: |
+{{- $p := .Files.Get "files/plant.yaml" | fromYaml }}
+{{- $_ := set $p.sentinel "start_level" .Values.sentinel.startLevel }}
+{{- $_ := set $p.bus "backend" "mqtt" }}
+{{- $_ := set $p.adapters "segmentation" .Values.sentinel.adapters.segmentation }}
+{{- $_ := set $p.adapters "fiveg" .Values.sentinel.adapters.fiveg }}
+{{- $_ := set $p.adapters "fleet" .Values.sentinel.adapters.fleet }}
+{{- $_ := set $p.adapters.nsx "manager" .Values.sentinel.nsxManager }}
+{{- if .Values.opa.enabled }}
+{{- $_ := set $p.sentinel.gate "opa_url" "http://edge-sentinel-opa:8181/v1/data/sentinel/gate" }}
+{{- end }}
+{{ toYaml $p | indent 4 }}
+  mosquitto.conf: |
+    listener 1883 0.0.0.0
+    allow_anonymous true    # in-cluster only; NetworkPolicy below restricts who can connect

@@ -1,0 +1,49 @@
+# edge-gw: zone router + stand-in for vDefend DFW when the VMs run without NSX
+# (VMware Workstation, or VCF/ESX port groups without vDefend). Mirrors deploy/vcf/terraform/nsx.tf:
+#   Emergency : @quarantine4 isolated both ways (the Sentinel may still reach it for forensics)   rule 3001
+#   3103      : cameras (10.45.0.0/16) may reach only the inspection AI and the recorder
+#   3104      : robots (10.60.8.0/24) may reach only the fleet manager
+#   3105      : nothing reaches the OT zone (10.20.1.0/24) through the router
+#   7443/7444 : the RAN helper (edge-5gc) and seg_helper (here) answer only the Sentinel VM
+# Interfaces are renamed by netplan (match by MAC): mgmt0 core0 apps0 ot0 robot0 uplink0.
+# Drops are logged with "SENTINEL-DROP rule=<n> " and shipped by sentinel-nftlog to the Sentinel.
+table inet sentinel {
+  set quarantine4 { type ipv4_addr; }
+
+  chain input {
+    type filter hook input priority -10; policy accept;
+    ip saddr @quarantine4 counter drop
+    tcp dport 7444 ip saddr != 10.10.0.21 log prefix "SENTINEL-DROP rule=3001 " level info counter drop
+  }
+
+  chain forward {
+    type filter hook forward priority -10; policy accept;
+    ct state invalid counter drop
+    # Emergency category
+    ip saddr 10.10.0.21 ip daddr @quarantine4 accept
+    ip saddr @quarantine4 log prefix "SENTINEL-DROP rule=3001 " level info counter drop
+    ip daddr @quarantine4 log prefix "SENTINEL-DROP rule=3001 " level info counter drop
+    ct state established,related accept
+    # management helpers: only the Sentinel
+    ip daddr 10.10.4.21 tcp dport 7443 ip saddr != 10.10.0.21 log prefix "SENTINEL-DROP rule=3001 " level info counter drop
+    # Application category: Plant-Zero-Trust
+    ip saddr 10.45.0.0/16 ip daddr { 10.30.0.10, 10.30.0.11 } accept
+    ip saddr 10.45.0.0/16 log prefix "SENTINEL-DROP rule=3103 " level info counter drop
+    ip saddr 10.60.8.0/24 ip daddr 10.30.0.20 accept
+    ip saddr 10.60.8.0/24 log prefix "SENTINEL-DROP rule=3104 " level info counter drop
+    ip daddr 10.20.1.0/24 log prefix "SENTINEL-DROP rule=3105 " level info counter drop
+  }
+
+  chain output {
+    type filter hook output priority -10; policy accept;
+    ip daddr @quarantine4 counter drop
+  }
+}
+
+# Internet egress for installs and updates (zone VMs only; UE pools never leave the plant)
+table ip sentinel_nat {
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+    oifname "uplink0" ip saddr { 10.10.0.0/24, 10.10.4.0/24, 10.30.0.0/24, 10.20.1.0/24, 10.60.9.0/24 } masquerade
+  }
+}

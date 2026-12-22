@@ -1,0 +1,10 @@
+[Unit]
+Description=Edge AI Sentinel · least-privilege RAN helper (release / deregister UEs in netns ran)
+After=sentinel-lab-net.service
+
+[Service]
+ExecStart=/opt/edge-sentinel/.venv/bin/python /usr/local/sbin/sentinel-ran-helper
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

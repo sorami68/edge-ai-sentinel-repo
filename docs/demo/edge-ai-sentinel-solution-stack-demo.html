@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edge AI Sentinel · The watch application, from hypervisor to application</title>
+<meta name="description" content="Self-running animated demo of the Edge AI Sentinel software solution: Ubuntu 24.04 VMs on ESX hosts managed by VCF 9; platform services; the Sentinel engine; deployment with Terraform; one attack through every component; the tests.">
+<style>
+  html, body { margin: 0; height: 100%; background: #050E18; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; background: #0B1F33; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Edge AI Sentinel solution stack animated demo" role="img"></canvas>
+<script>
+/* Edge AI Sentinel · solution stack demo (companion to the "partner platform" slide of edge-ai-sentinel-demo.html).
+   Shows the software of Edge AI Sentinel 0.9.1 as deployed: Ubuntu 24.04 VMs on ESX hosts
+   managed by VCF 9.x. Everything is drawn from one timeline: renderAt(t). Scripted, not connected to a live system.
+   Keys: Space pause · ← → shot · 1-4 chapter · F fullscreen · R restart. ?capture: no animation loop, for
+   frame export with a capture tool (window.TOTAL, window.renderAt, window.isDom). */
+const W = 1920, H = 1080, CAPTION_Y = 930;
+const C = {
+  bg: '#0B1F33', bg2: '#0F2740', panel: '#12293F', panel2: '#183553', line: '#2E4A6B',
+  ice: '#C9E2F5', white: '#FFFFFF', muted: '#8FA6BF', dim: '#5B7590',
+  teal: '#00C2AE', tealD: '#00A896', amber: '#F59E0B', red: '#EF4444', green: '#22C55E',
+  c5g: '#8B5CF6', cot: '#F97316', crob: '#0EA5E9', cai: '#EC4899', slate: '#475569',
+  vcf: '#3B82F6', ws: '#0EA5E9', ubu: '#E95420', term: '#0B0F14'
+};
+const FONT = '"Segoe UI", Calibri, Arial, sans-serif';
+const MONO = 'Consolas, "Courier New", monospace';
+const CAPTURE = location.search.includes('capture');
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+/* ---------- helpers (same drawing vocabulary as the event demo) ---------- */
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = p => { p = clamp(p); return p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const E = (t, a, d = 0.8) => ease(seg(t, a, a + d));
+function hexA(h, a) { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function alpha(a, fn) { if (a <= 0.001) return; ctx.save(); ctx.globalAlpha *= clamp(a); fn(); ctx.restore(); }
+function shift(dx, dy, fn) { ctx.save(); ctx.translate(dx, dy); fn(); ctx.restore(); }
+function rr(x, y, w, h, r, fill, stroke, lw = 2, dash) {
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.setLineDash(dash || []); ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); ctx.setLineDash([]); }
+}
+function tx(s, x, y, o = {}) {
+  ctx.font = `${o.w || 400} ${o.s || 28}px ${o.f || FONT}`;
+  ctx.fillStyle = o.c || C.white; ctx.textAlign = o.a || 'left'; ctx.textBaseline = o.b || 'alphabetic';
+  ctx.fillText(s, x, y);
+}
+function tw(s, o = {}) { ctx.font = `${o.w || 400} ${o.s || 28}px ${o.f || FONT}`; return ctx.measureText(s).width; }
+function wrap(s, x, y, maxW, lh, o = {}) {
+  ctx.font = `${o.w || 400} ${o.s || 28}px ${o.f || FONT}`;
+  const words = s.split(' '); let ln = '', yy = y;
+  for (const w of words) {
+    const test = ln ? ln + ' ' + w : w;
+    if (ctx.measureText(test).width > maxW && ln) { tx(ln, x, yy, o); ln = w; yy += lh; } else ln = test;
+  }
+  if (ln) tx(ln, x, yy, o);
+  return yy;
+}
+function circ(x, y, r, fill, stroke, lw = 2) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+}
+function line(x1, y1, x2, y2, c, lw = 2, dash, off = 0) {
+  ctx.beginPath(); ctx.setLineDash(dash || []); ctx.lineDashOffset = off;
+  ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.stroke();
+  ctx.setLineDash([]); ctx.lineDashOffset = 0;
+}
+function arrow(x1, y1, x2, y2, c, lw = 3, dash, off) {
+  line(x1, y1, x2, y2, c, lw, dash, off);
+  const a = Math.atan2(y2 - y1, x2 - x1), L = 14;
+  ctx.beginPath(); ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - L * Math.cos(a - 0.45), y2 - L * Math.sin(a - 0.45));
+  ctx.lineTo(x2 - L * Math.cos(a + 0.45), y2 - L * Math.sin(a + 0.45));
+  ctx.closePath(); ctx.fillStyle = c; ctx.fill();
+}
+function glow(x, y, r, color, a = 1) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, hexA(color, 0.5 * a)); g.addColorStop(1, hexA(color, 0));
+  ctx.fillStyle = g; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+}
+function chip(x, y, label, fill, o = {}) {
+  const s = o.s || 20, w = tw(label, { s, w: o.w || 600, f: o.f }) + (o.pad || 30), h = s + (o.hp || 16);
+  rr(x, y, w, h, h / 2, fill, o.stroke, 2);
+  tx(label, x + w / 2, y + h / 2 + 1, { s, w: o.w || 600, c: o.c || C.white, a: 'center', b: 'middle', f: o.f });
+  return w;
+}
+function tick(x, y, s, c) { ctx.beginPath(); ctx.moveTo(x - s * .5, y); ctx.lineTo(x - s * .1, y + s * .4); ctx.lineTo(x + s * .55, y - s * .4); ctx.strokeStyle = c; ctx.lineWidth = s * .2; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt'; }
+function cross(x, y, s, c) { ctx.lineCap = 'round'; line(x - s / 2, y - s / 2, x + s / 2, y + s / 2, c, s * .2); line(x + s / 2, y - s / 2, x - s / 2, y + s / 2, c, s * .2); ctx.lineCap = 'butt'; }
+function typed(s, p) { return s.slice(0, Math.floor(s.length * clamp(p))); }
+function icoShield(x, y, s, c) {
+  ctx.beginPath(); ctx.moveTo(x, y - s); ctx.quadraticCurveTo(x + s * .9, y - s * .8, x + s * .85, y - s * .2);
+  ctx.quadraticCurveTo(x + s * .7, y + s * .7, x, y + s); ctx.quadraticCurveTo(x - s * .7, y + s * .7, x - s * .85, y - s * .2);
+  ctx.quadraticCurveTo(x - s * .9, y - s * .8, x, y - s); ctx.closePath(); ctx.fillStyle = c; ctx.fill();
+}
+function icoTower(x, y, c) {
+  ctx.strokeStyle = c; ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.moveTo(x - 13, y + 21); ctx.lineTo(x, y - 14); ctx.lineTo(x + 13, y + 21); ctx.stroke();
+  circ(x, y - 16, 5, c);
+  for (const r of [13, 23]) { ctx.beginPath(); ctx.arc(x, y - 16, r, -Math.PI * .8, -Math.PI * .2); ctx.stroke(); }
+}
+function icoCam(x, y, c) {
+  rr(x - 22, y - 13, 32, 26, 5, c);
+  ctx.beginPath(); ctx.moveTo(x + 10, y - 5); ctx.lineTo(x + 23, y - 12); ctx.lineTo(x + 23, y + 12); ctx.lineTo(x + 10, y + 5); ctx.closePath(); ctx.fillStyle = c; ctx.fill();
+  circ(x - 6, y, 6, C.bg);
+}
+function icoPLC(x, y, c) { rr(x - 23, y - 18, 46, 36, 5, C.bg2, c, 3); for (let i = 0; i < 3; i++) rr(x - 15 + i * 11, y - 9, 7, 18, 2, c); }
+function icoRobot(x, y, c) { rr(x - 21, y - 13, 42, 26, 7, c); rr(x - 7, y - 8, 14, 16, 3, C.bg); circ(x - 14, y, 3, C.white); circ(x + 14, y, 3, C.white); }
+function icoLock(x, y, c) { ctx.strokeStyle = c; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y - 6, 10, Math.PI, 0); ctx.stroke(); rr(x - 15, y - 6, 30, 24, 4, c); circ(x, y + 5, 3.5, C.bg); }
+function icoServer(x, y, c) { for (let i = 0; i < 3; i++) { rr(x - 24, y - 20 + i * 14, 48, 11, 2, c); circ(x + 16, y - 14.5 + i * 14, 2.2, C.bg); } }
+function icoMonitor(x, y, c) { rr(x - 24, y - 19, 48, 31, 4, c); rr(x - 18, y - 14, 36, 21, 2, C.bg); rr(x - 4, y + 12, 8, 6, 1, c); rr(x - 13, y + 17, 26, 4, 2, c); }
+function icoDisc(x, y, r, c) { circ(x, y, r, c); circ(x, y, r * .35, C.bg); circ(x, y, r * .12, c); }
+
+/* ---------- chrome ---------- */
+function background() {
+  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(1500, 200, 50, 1500, 200, 1300);
+  g.addColorStop(0, 'rgba(0,194,174,0.10)'); g.addColorStop(1, 'rgba(0,194,174,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, CAPTION_Y);
+  ctx.fillStyle = 'rgba(201,226,245,0.05)';
+  for (let x = 40; x < W; x += 60) for (let y = 40; y < CAPTION_Y; y += 60) ctx.fillRect(x, y, 2, 2);
+}
+function header(kicker, title, lt) {
+  alpha(E(lt, 0.1), () => shift(0, (1 - E(lt, 0.1)) * 20, () => {
+    tx(kicker.toUpperCase(), 100, 92, { s: 22, w: 700, c: C.teal });
+    tx(title, 100, 152, { s: 50, w: 700 });
+  }));
+}
+function rail(y, h, label, sub, col, p) {
+  alpha(p, () => {
+    rr(100, y, 200, h, 12, col);
+    const ly = y + h / 2 + (sub ? -5 : 7);
+    tx(label, 116, ly, { s: 19, w: 800 });
+    if (sub) tx(sub, 116, ly + 21, { s: 14, w: 600, c: 'rgba(255,255,255,0.88)' });
+  });
+}
+function bracket(y1, y2, label, col, p) {
+  alpha(p, () => {
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.moveTo(92, y1); ctx.lineTo(82, y1); ctx.lineTo(82, y2); ctx.lineTo(92, y2); ctx.stroke();
+    ctx.save(); ctx.translate(64, (y1 + y2) / 2); ctx.rotate(-Math.PI / 2);
+    tx(label, 0, 0, { s: 13.5, w: 800, a: 'center', b: 'middle', c: col }); ctx.restore();
+  });
+}
+/* moving dots along a polyline */
+function flow(pts, t, c, n = 3, r = 5, speed = .55) {
+  const L = []; let tot = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); L.push(d); tot += d; }
+  for (let k = 0; k < n; k++) {
+    let q = ((t * speed + k / n) % 1) * tot, i = 0;
+    while (i < L.length - 1 && q > L[i]) { q -= L[i]; i++; }
+    const f = q / L[i], x = lerp(pts[i][0], pts[i + 1][0], f), y = lerp(pts[i][1], pts[i + 1][1], f);
+    circ(x, y, r, c);
+  }
+}
+
+/* ======================================================================
+   CHAPTER 1 · THE STACK (hypervisor → zones → VMs → platform → engine → applications)
+   ====================================================================== */
+const X0 = 320, XW = 1500;
+const VMS = [
+  ['edge-gw', '10.10.0.1 · uplink', 'router · nftables · quarantine', 1],
+  ['edge-sentinel', '10.10.0.21', 'Sentinel · MQTT · console', 0],
+  ['edge-5gc', '10.10.4.21', 'Open5GS · gNB + 27 UEs', 0],
+  ['edge-apps', '10.30.0.10 .11 .20', 'vision AI · fleet manager', 0],
+  ['edge-ot', '10.20.1.13 · .10', 'PLC-3 · PLC gateway', 0],
+  ['edge-robotcell', '10.60.9.10', 'ROS 2 Jazzy (optional)', 2]
+];
+const SVC = [['Open5GS + MongoDB', C.c5g], ['5G gNB + UE simulator', C.c5g], ['Mosquitto MQTT + ACLs', C.teal], ['nftables', C.amber], ['Suricata IDS', C.amber],
+  ['OpenVINO + NNCF INT8', '#38BDF8'], ['PyTorch CPU', '#38BDF8'], ['ROS 2 Jazzy · SROS2', C.crob], ['OPA / Rego', C.teal], ['cloud-init · systemd', C.ubu]];
+const ENG = [['Collectors', 'AMF · PFCP · UPF · DFW · syslog'], ['MQTT bus', 'copies only'], ['Features', 'windows per entity'], ['Tier A', 'autoencoders · AMX INT8'],
+  ['Correlator', '2 independent groups'], ['Tier B LLM', 'narrative · proposals'], ['Policy gate', '7 checks + OPA'], ['Actuators', 'network · 5G core · OT']];
+const APPS = [['Private 5G cell', C.c5g, 'tower'], ['Vision inspection', C.cai, 'cam'], ['AMR fleet', C.crob, 'robot'], ['PLC-3 · OT', C.cot, 'plc'], ['Console · approvals', C.amber, 'lock'], ['Edge AI Sentinel', C.teal, 'shield']];
+const Y = { app: 192, eng: 290, svc: 446, vm: 536, sec: 650, zone: 708, vcf: 768, hv: 826 };
+
+function chStack(lt) {
+  header('The Sentinel watch application', 'From hypervisor to application, secured at every layer', lt);
+  const hot = lt > 25.5, hp = E(lt, 25.5);
+
+  /* --- hypervisor: ESX hosts and HyperArmor only --- */
+  const hvH = 74, ph = E(lt, .3);
+  rail(Y.hv, hvH, 'Hypervisor', 'VMware ESX', '#334155', ph);
+  const HV = [['ESX hosts · vSphere 9', 'Xeon 6 · AMX cores for Tier A · TDX confidential VM (HW 21)', C.vcf, icoServer],
+    ['VMware HyperArmor', 'agent on every ESX host: blocks VM escape, host shell, root · alerts feed the Sentinel', C.red, (x, y, c) => icoShield(x, y, 24, c)]];
+  const bw = (XW - 16) / 2;
+  HV.forEach(([n, a, c, ico], i) => {
+    const p = E(lt, .5 + i * .6, .6), x = X0 + i * (bw + 16);
+    alpha(p, () => shift(0, 24 * (1 - p), () => {
+      rr(x, Y.hv, bw, hvH, 12, hexA(c, .14), c, 2.5);
+      ico(x + 44, Y.hv + hvH / 2, c);
+      tx(n, x + 86, Y.hv + 31, { s: 21, w: 800 });
+      tx(a, x + 86, Y.hv + 57, { s: 15, c: C.ice });
+    }));
+  });
+
+  /* --- VCF management: vCenter + NSX, on top of the hypervisor --- */
+  const mh = 50, pm = E(lt, 2.0);
+  rail(Y.vcf, mh, 'Management', 'VCF 9.x', '#334155', pm);
+  alpha(pm, () => shift(0, 14 * (1 - pm), () => {
+    rr(X0, Y.vcf, XW, mh, 12, hexA(C.ws, .12), C.ws, 2);
+    icoMonitor(X0 + 40, Y.vcf + mh / 2 + 1, C.ws);
+    tx('vCenter + NSX · VCF 9.x', X0 + 80, Y.vcf + 32, { s: 19, w: 800 });
+    tx('one NSX segment per zone · content library · Terraform: VMs, groups, policies', X0 + 360, Y.vcf + 32, { s: 15, c: C.ice });
+  }));
+
+  /* --- zones --- */
+  const pz = E(lt, 4.5), zh = 52;
+  rail(Y.zone, zh, 'Network', '5 zones', '#334155', pz);
+  alpha(pz, () => shift(0, 14 * (1 - pz), () => {
+    rr(X0, Y.zone, XW, zh, 12, hexA(C.amber, .07), hexA(C.amber, .6), 2);
+    const Z = [['mgmt', '10.10.0.0/24'], ['core', '10.10.4.0/24'], ['apps', '10.30.0.0/24'], ['ot', '10.20.1.0/24'], ['robot', '10.60.9.0/24']];
+    const zw = (XW - 28 - 4 * 12) / 5;
+    Z.forEach(([z, cidr], i) => {
+      const x = X0 + 14 + i * (zw + 12);
+      rr(x, Y.zone + 9, zw, 34, 17, C.bg2, '#56708F', 1.5);
+      tx(z, x + 18, Y.zone + 32, { s: 17, w: 800 }); tx(cidr, x + zw - 18, Y.zone + 32, { s: 14, c: C.muted, a: 'right', f: MONO });
+    });
+  }));
+
+  /* --- security: vDefend DFW + IDPS, above the network --- */
+  const dh = 50, pd = E(lt, 6.0);
+  rail(Y.sec, dh, 'Security', 'vDefend', '#334155', pd);
+  alpha(pd, () => shift(0, 14 * (1 - pd), () => {
+    rr(X0, Y.sec, XW, dh, 12, hexA(C.green, .1), C.green, 2);
+    icoShield(X0 + 40, Y.sec + dh / 2, 17, C.green);
+    tx('vDefend DFW · IDPS', X0 + 80, Y.sec + 32, { s: 19, w: 800 });
+    tx('rules 3001 · 3103 · 3104 · 3105 on every VM vNIC · SG-Quarantine owned by the Sentinel', X0 + 300, Y.sec + 32, { s: 15, c: C.ice });
+    tx('no vDefend: edge-gw VM, nftables', X0 + XW - 18, Y.sec + 32, { s: 15, c: C.amber, a: 'right' });
+    const q = ((lt - 6) * .22) % 1, xq = X0 + 20 + q * (XW - 60);
+    rr(xq, Y.sec + dh - 6, 26, 4, 2, hexA(C.green, Math.sin(q * Math.PI)));
+  }));
+
+  /* --- VMs --- */
+  const vh = 106, pv = E(lt, 8.5);
+  rail(Y.vm, vh, 'VCF-Workloads', 'Ubuntu 24.04 LTS', C.ubu, pv);
+  const vw = (XW - 5 * 12) / 6;
+  VMS.forEach(([n, ip, role, kind], i) => {
+    const p = E(lt, 8.8 + i * .32, .5), x = X0 + i * (vw + 12);
+    alpha(p, () => shift(0, 18 * (1 - p), () => {
+      const sen = i === 1, h = sen && hot;
+      if (h) glow(x + vw / 2, Y.vm + vh / 2, 170, C.teal, hp);
+      rr(x, Y.vm, vw, vh, 10, C.bg2, h ? C.teal : kind === 2 ? '#56708F' : '#3E5C80', h ? 3 : 2, kind === 2 ? [7, 6] : null);
+      rr(x, Y.vm, vw, 7, [10, 10, 0, 0], C.ubu);
+      tx(n, x + 14, Y.vm + 32, { s: 19, w: 800 });
+      tx(ip, x + 14, Y.vm + 52, { s: 14, c: C.muted, f: MONO });
+      tx(role, x + 14, Y.vm + 74, { s: 15, c: C.ice });
+      tx(kind === 1 ? 'targets without vDefend' : 'cloud-init · role installer', x + 14, Y.vm + 95, { s: 13, c: kind === 1 ? C.amber : C.dim });
+      // seed disc dropping in
+      const dp = seg(lt, 8.8 + i * .32, 9.8 + i * .32);
+      if (dp > 0 && dp < 1) icoDisc(x + vw - 26, Y.vm - 40 + 70 * ease(dp), 11, hexA(C.ubu, 1 - dp * .6));
+    }));
+  });
+
+  /* --- platform services --- */
+  const sh = 82, ps = E(lt, 12.5);
+  rail(Y.svc, sh, 'Platform', 'open source', '#334155', ps);
+  alpha(ps, () => rr(X0, Y.svc, XW, sh, 12, hexA('#38BDF8', .06), hexA('#38BDF8', .45), 2));
+  let cx = X0 + 14, row = 0;
+  SVC.forEach(([n, c], i) => {
+    const w = tw(n, { s: 16, w: 600 }) + 30;
+    if (i === 5) { cx = X0 + 14; row = 1; }
+    const p = E(lt, 12.8 + i * .22, .4), x = cx, y = Y.svc + 7 + row * 37;
+    alpha(p * (hot ? 1 - .7 * hp : 1), () => shift(-20 * (1 - p), 0, () => chip(x, y, n, hexA(c, .22), { s: 16, stroke: c, hp: 14 })));
+    cx += w + 12;
+  });
+  alpha(ps, () => { tx('inside the VCF-Workloads,', X0 + XW - 250, Y.svc + 34, { s: 15, c: C.muted }); tx('one role-based installer', X0 + XW - 250, Y.svc + 58, { s: 16, w: 700, c: C.ice }); });
+
+  /* --- Sentinel engine --- */
+  const eh = 148, pe = E(lt, 16.5);
+  rail(Y.eng, eh, 'Sentinel engine', 'AI guard', C.tealD, pe);
+  alpha(pe, () => rr(X0, Y.eng, XW, eh, 14, hexA(C.teal, hot ? .12 : .06), hot ? C.teal : hexA(C.teal, .5), hot ? 3 : 2));
+  const ew = (XW - 28 - 7 * 22) / 8;
+  ENG.forEach(([n, d], i) => {
+    const p = E(lt, 16.8 + i * .28, .45), x = X0 + 14 + i * (ew + 22), y = Y.eng + 12;
+    alpha(p, () => shift(0, 12 * (1 - p), () => {
+      const gate = i === 6;
+      rr(x, y, ew, 78, 10, gate ? hexA(C.amber, .14) : C.panel, gate ? C.amber : i === 3 ? '#38BDF8' : '#3E5C80', 2);
+      tx(n, x + ew / 2, y + 32, { s: 18, w: 800, a: 'center' });
+      wrap(d, x + 10, y + 56, ew - 20, 17, { s: 13.5, c: C.ice });
+      if (i < 7) arrow(x + ew + 3, y + 39, x + ew + 19, y + 39, C.dim, 2.5);
+    }));
+  });
+  alpha(E(lt, 19.2), () => {
+    flow([[X0 + 30, Y.eng + 97], [X0 + XW - 30, Y.eng + 97]], lt, C.teal, 6, 3, .12);
+    const ly = Y.eng + 102;
+    rr(X0 + 14, ly, 900, 36, 18, hexA(C.c5g, .14), C.c5g, 1.5);
+    tx('Self-preservation ladder', X0 + 30, ly + 24, { s: 15, w: 800, c: '#C4B5FD' });
+    ['AUTONOMOUS', 'PROPOSALS', 'MONITOR', 'QUARANTINED'].forEach((l, k) => {
+      const x = X0 + 240 + k * 166; tx(l, x, ly + 24, { s: 14, w: 700, c: k === 0 ? C.green : C.ice, f: MONO });
+      if (k < 3) tx('→', x + 136, ly + 24, { s: 15, c: C.dim });
+    });
+    rr(X0 + 930, ly, 556, 36, 18, hexA(C.teal, .12), C.tealD, 1.5);
+    tx('Audit: HMAC-signed, hash-chained JSONL', X0 + 950, ly + 24, { s: 15, w: 700, c: C.ice });
+  });
+
+  /* --- applications --- */
+  const ah = 90;
+  rail(Y.app, ah, 'Applications', 'plant + watch', C.slate, E(lt, 21));
+  APPS.forEach(([n, c, ico], i) => {
+    const p = E(lt, 21.3 + i * .35, .5), x = X0 + i * (vw + 12);
+    alpha(p, () => shift(0, -30 * (1 - p), () => {
+      const sen = i === 5, h = sen && hot;
+      if (h) glow(x + vw / 2, Y.app + 45, 170, C.teal, hp);
+      rr(x, Y.app, vw, ah, 12, sen ? hexA(C.teal, .2) : C.panel, h ? C.teal : hexA(c, .7), h ? 3 : 2);
+      const ix = x + vw / 2, iy = Y.app + 39;
+      if (ico === 'tower') icoTower(ix, iy, c); else if (ico === 'cam') icoCam(ix, iy, c); else if (ico === 'robot') icoRobot(ix, iy, c);
+      else if (ico === 'plc') icoPLC(ix, iy, c); else if (ico === 'lock') icoLock(ix, iy, c);
+      else { icoShield(ix, iy, 24, C.teal); tx('AI', ix, iy + 1, { s: 15, w: 800, a: 'center', b: 'middle', c: C.bg }); }
+      tx(n, ix, Y.app + 79, { s: 18, w: 700, a: 'center' });
+    }));
+  });
+
+  /* --- brackets --- */
+  bracket(Y.sec, Y.hv + hvH, 'INFRASTRUCTURE · VMware', '#60A5FA', E(lt, 7));
+  bracket(Y.svc, Y.vm + vh, 'PLATFORM · Ubuntu + OSS', '#FB923C', E(lt, 14.5));
+  bracket(Y.app, Y.eng + eh, 'APPLICATION · Sentinel', C.teal, E(lt, 23.5));
+
+  /* --- the watch: one VM, its engine, its console --- */
+  if (hot) alpha(hp, () => {
+    const xs = X0 + vw + 12 + vw / 2, xa = X0 + 5 * (vw + 12) + vw / 2, xc = X0 + 4 * (vw + 12) + vw / 2;
+    ctx.beginPath(); ctx.setLineDash([10, 8]); ctx.lineDashOffset = -lt * 30;
+    ctx.moveTo(xs, Y.vm); ctx.lineTo(xs, Y.eng + eh + 6); ctx.moveTo(xa, Y.eng); ctx.lineTo(xa, Y.app + ah); ctx.moveTo(xc, Y.eng); ctx.lineTo(xc, Y.app + ah);
+    ctx.strokeStyle = C.teal; ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]);
+    chip(xs - 40, Y.svc + sh / 2 - 20, 'reads copies · acts only through its gate', C.tealD, { s: 18, stroke: C.teal });
+  });
+}
+
+/* ======================================================================
+   CHAPTER 2 · DEPLOY (Terraform on ESX hosts, with or without vDefend)
+   ====================================================================== */
+const P = '$ ';
+const TERM = [
+  // [at, text, kind]   kind: c = command (typed), o = output, p = pass, h = heading
+  [0.4, '# ESX hosts with VCF 9.x and vDefend', 'h'],
+  [0.8, P + 'terraform init', 'c'],
+  [2.2, P + 'terraform apply', 'c'],
+  [3.4, 'Plan: 5 VMs, 8 NSX groups, 2 security policies', 'o'],
+  [4.4, 'edge-sentinel: EFI, secure boot, HW 21 (AMX, TDX-ready)', 'o'],
+  [5.6, 'Apply complete! cloud-init installs each workload role', 'o'],
+  [9.2, '# ESX hosts without vDefend: edge-gw enforces the zones', 'h'],
+  [9.6, P + 'terraform apply', 'c'],
+  [11.2, 'Plan: 6 VMs incl. edge-gw (nftables, quarantine set)', 'o'],
+  [12.6, 'Apply complete! edge-gw routes mgmt, core, apps, ot, robot', 'o'],
+  [15.4, '# VCF workloads', 'h'],
+  [16.2, '[edge-sentinel] AMX: amx_tile amx_int8 amx_bf16', 'o'],
+  [17.0, '[edge-sentinel] TDX attestation where the hosts enable it', 'o'],
+  [18.2, '[edge-5gc] private 5G lab: gNB + 24 cameras + 3 robots', 'o'],
+  [20.6, '# acceptance', 'h'],
+  [21.6, '[PASS] post-install checks on every workload', 'p'],
+  [23.0, '[PASS] camera-7: quarantine_ip + release_session active', 'p'],
+  [23.5, '[PASS] block_sim held for a named approver', 'p'],
+  [24.0, '[PASS] AMR-2 in SAFE_STOP (hijacked SMF)', 'p'],
+  [24.6, '[PASS] wrong TOTP code refused', 'p'],
+  [25.6, 'all checks passed', 'p']
+];
+function chDeploy(lt) {
+  header('Deploy', 'Terraform on the ESX hosts, the same installer in every VCF Workload', lt);
+  /* terminal */
+  const tx0 = 100, ty0 = 200, tW = 930, tH = 700;
+  alpha(E(lt, .2), () => {
+    rr(tx0, ty0, tW, tH, 12, C.term, '#334155', 2);
+    rr(tx0, ty0, tW, 40, [12, 12, 0, 0], '#232A32');
+    for (let i = 0; i < 3; i++) circ(tx0 + 22 + i * 20, ty0 + 20, 6, '#59636C');
+    tx('operator host', tx0 + 90, ty0 + 27, { s: 16, c: '#B8C4CC' });
+    const shown = TERM.filter(l => lt >= l[0]), rows = shown.slice(-20);
+    rows.forEach(([at, s, k], i) => {
+      const y = ty0 + 78 + i * 31;
+      let str = s;
+      if (k === 'c') str = typed(s, (lt - at) / Math.max(.8, s.length * .022));
+      const c = k === 'h' ? '#94A3B8' : k === 'c' ? C.white : k === 'p' ? '#7EE787' : '#B8C4CC';
+      tx(str, tx0 + 22, y, { s: 18, f: MONO, c, w: k === 'c' || (k === 'p' && s.includes('checks passed')) ? 700 : 400 });
+    });
+    if (Math.floor(lt * 2) % 2 === 0) { const n = Math.min(20, shown.length); rr(tx0 + 22, ty0 + 66 + n * 31, 11, 20, 1, '#B8C4CC'); }
+  });
+  /* targets */
+  const phase = lt < 9.2 ? 0 : lt < 15.4 ? 1 : lt < 20.4 ? 2 : 3;
+  const TG = [['VCF · vDefend', C.vcf, icoServer], ['ESX · edge-gw', C.ws, icoServer], ['VCF · Workloads', C.teal, icoMonitor]];
+  const TGF = ['ESX hosts · VCF 9.x with vDefend', 'ESX hosts without vDefend', 'AMX · TDX · private 5G lab'];
+  const rx = 1080, rw = 740;
+  TG.forEach(([n, c, ico], i) => {
+    const on = phase === i || phase === 3, x = rx + i * (rw / 3 + 4), w = rw / 3 - 8;
+    alpha(E(lt, .4 + i * .2), () => {
+      rr(x, 200, w, 70, 10, on ? hexA(c, .22) : C.panel, on ? c : '#334155', on ? 3 : 2);
+      ico(x + 38, 236, on ? c : C.dim);
+      tx(n, x + 72, 243, { s: 19, w: 800, c: on ? C.white : C.muted });
+    });
+  });
+  const c = phase === 3 ? C.teal : TG[phase][1];
+  const note = ['Terraform clones the Ubuntu VCF Workloads from the content library and writes the NSX groups and DFW policies.',
+    'No vDefend: the same VCF Workloads plus the edge-gw router. nftables enforces the zones and holds the quarantine set.',
+    'edge-sentinel runs Tier A on AMX cores, in a TDX VM where the hosts enable it. edge-5gc starts the 5G lab.',
+    'The acceptance run: post-install checks on every workload, then both live attacks through the console API.'][phase];
+  /* hypervisor box with VMs */
+  alpha(E(lt, .8), () => {
+    rr(rx, 296, rw, 470, 14, hexA(c, .07), c, 2.5);
+    tx(phase === 3 ? 'ESX hosts · VCF 9.x' : TGF[phase], rx + 22, 332, { s: 20, w: 800, c });
+    tx('Ubuntu 24.04 VCF Workloads', rx + rw - 22, 332, { s: 16, c: C.muted, a: 'right' });
+    const names = ['edge-gw', 'edge-sentinel', 'edge-5gc', 'edge-apps', 'edge-ot', 'edge-robotcell'];
+    const t0 = [0.4, 9.2, 15.4][Math.min(phase, 2)], lp = lt - t0;
+    names.forEach((n, i) => {
+      const col = i % 3, rw2 = (rw - 64) / 3, x = rx + 22 + col * (rw2 + 10), y = 356 + Math.floor(i / 3) * 176;
+      const gwHidden = phase === 0 && i === 0;             // VCF with vDefend: NSX does edge-gw's job
+      let st, sc;
+      if (phase === 3) { const ok = lt > 21.2 + i * .15; st = i === 5 ? 'optional' : ok ? 'ok' : 'installing'; sc = i === 5 ? C.dim : ok ? C.green : C.amber; }
+      else if (phase === 2) { st = i === 1 ? 'AMX · TDX' : i === 2 ? '5G lab up' : 'running'; sc = '#38BDF8'; }
+      else if (lp < 3.6) { st = 'cloning'; sc = C.ubu; }
+      else if (lp < 5.6) { st = 'booting'; sc = '#38BDF8'; }
+      else { st = 'installing'; sc = C.amber; }
+      if (i === 5 && phase !== 3) { st = 'optional'; sc = C.dim; }
+      if (gwHidden) { st = 'NSX instead'; sc = C.vcf; }
+      rr(x, y, rw2, 160, 10, C.bg2, gwHidden ? hexA(C.vcf, .6) : i === 5 ? '#56708F' : '#3E5C80', 2, (i === 5 || gwHidden) ? [7, 6] : null);
+      rr(x, y, rw2, 7, [10, 10, 0, 0], C.ubu);
+      tx(n, x + 14, y + 38, { s: 19, w: 800, c: gwHidden ? C.muted : C.white });
+      chip(x + 14, y + 56, st, hexA(sc, .2), { s: 15, stroke: sc, hp: 12, c: C.white });
+      if (st === 'installing') { const q = (lt * .35 + i * .17) % 1; rr(x + 14, y + 112, rw2 - 28, 8, 4, '#1E3A55'); rr(x + 14, y + 112, (rw2 - 28) * q, 8, 4, C.amber); }
+      if (st === 'ok') { tick(x + rw2 - 30, y + 34, 22, C.green); tx('VERIFY: PASS', x + 14, y + 132, { s: 14, c: C.ice, f: MONO }); }
+      if (st === 'cloning') { const dp = clamp(lp / 3.4); icoDisc(x + rw2 - 34, y + 120 - 40 * (1 - ease(dp)), 13, hexA(C.ubu, .4 + .6 * dp)); }
+    });
+  });
+  alpha(E(lt, 1), () => { rr(rx, 786, rw, 114, 12, C.panel, '#334155', 2); wrap(note, rx + 22, 826, rw - 44, 28, { s: 19, c: C.ice }); });
+  if (lt > 25.6) alpha(E(lt, 25.6, .4), () => { glow(rx + rw / 2, 728, 200, C.green, .45); chip(rx + rw / 2 - 105, 706, 'all checks passed', C.green, { s: 22, c: C.bg, w: 800 }); });
+}
+
+/* ======================================================================
+   CHAPTER 3 · THE WATCH (camera-7 compromise through every component)
+   ====================================================================== */
+const N3 = {
+  cam: [216, 300, 'camera-7', 'UE 10.45.0.17 · cloned SIM', C.cai, 'edge-5gc · 5G lab'],
+  upf: [494, 300, 'gNB → UPF', 'GTP-U, no NAT', C.c5g, 'edge-5gc'],
+  gw: [772, 300, 'Rule 3103', 'cameras → vision AI only', C.amber, 'edge-gw nftables / DFW'],
+  col: [1050, 300, 'Collectors', 'nftlog · flowmeter · AMF', '#38BDF8', 'edge-gw · edge-5gc'],
+  bus: [1328, 300, 'MQTT bus', 'per-producer ACL', C.teal, 'edge-sentinel'],
+  ta: [1328, 520, 'Tier A', 'fiveg_up autoencoder', '#38BDF8', 'AMX INT8'],
+  cor: [1050, 520, 'Correlator', 'network + fiveg_up', C.teal, 'risk ≈ 80'],
+  tb: [772, 520, 'Tier B LLM', 'narrative · proposals', C.c5g, 'screened for injection'],
+  gate: [494, 520, 'Policy gate', '7 checks', C.amber, 'OPA co-signer'],
+  act: [216, 740, 'Actuators', 'typed, reversible, TTL', C.teal, 'edge-sentinel'],
+  q: [494, 740, 'quarantine_ip', '10.45.0.17 → quarantine4', C.green, 'NSX / edge-gw'],
+  rs: [772, 740, 'release_session', 'camera-7 PDU session', C.green, '5G core session control'],
+  held: [1050, 740, 'block_sim', 'held for a person', C.amber, 'named approver + TOTP'],
+  aud: [1328, 740, 'Audit', 'hash-chained JSONL', C.tealD, 'verifiable offline']
+};
+const NW = 222, NH = 92;
+const STEPS3 = [['cam', 1.0], ['upf', 1.6], ['gw', 2.4], ['col', 5.0], ['bus', 5.8], ['ta', 6.8], ['cor', 8.6], ['tb', 11.0], ['gate', 13.6], ['act', 17.4], ['q', 18.0], ['rs', 18.8], ['held', 20.2], ['aud', 23.6]];
+const CHECKS = ['Proposer attested and signed', 'Prompt screened · no injection', 'Typed action in allow-list', 'Single-target, reversible, with TTL', 'Two independent signals', 'Rate limit and circuit breaker', 'Autonomy level permits'];
+function node(k, lt, on) {
+  const [x, y, n, d, c, where] = N3[k], p = E(lt, .3, .6);
+  alpha(p * (on ? 1 : .38), () => {
+    if (on) glow(x, y, 130, c, .35);
+    rr(x - NW / 2, y - NH / 2, NW, NH, 12, on ? hexA(c, .16) : C.panel, on ? c : '#3E5C80', on ? 3 : 2);
+    tx(n, x, y - 14, { s: 20, w: 800, a: 'center', f: k === 'q' || k === 'rs' || k === 'held' ? MONO : FONT });
+    tx(d, x, y + 10, { s: 14.5, a: 'center', c: C.ice });
+    tx(where, x, y + 33, { s: 13, a: 'center', c: C.muted });
+  });
+}
+function chWatch(lt) {
+  header('The watch', 'One attack, through every software component', lt);
+  const on = k => lt >= STEPS3.find(s => s[0] === k)[1];
+  const L = (a, b, c, t0, bend) => {
+    const [x1, y1] = N3[a], [x2, y2] = N3[b];
+    let p1, p2;
+    if (y1 === y2) { const s = Math.sign(x2 - x1); p1 = [x1 + s * NW / 2, y1]; p2 = [x2 - s * NW / 2, y2]; }
+    else { p1 = [x1, y1 + Math.sign(y2 - y1) * NH / 2]; p2 = [x2, y2 - Math.sign(y2 - y1) * NH / 2]; }
+    const lit = lt >= t0;
+    alpha(E(lt, .5), () => arrow(p1[0], p1[1], p2[0], p2[1], lit ? c : '#2E4A6B', lit ? 3 : 2));
+    if (lit && lt < t0 + 2.2) flow([p1, p2], lt - t0, c, 2, 5, .9);
+  };
+  L('cam', 'upf', C.red, 1.2); L('upf', 'gw', C.red, 1.9); L('gw', 'col', C.teal, 4.6); L('col', 'bus', C.teal, 5.4); L('bus', 'ta', C.teal, 6.3);
+  L('ta', 'cor', C.teal, 8.1); L('cor', 'tb', C.c5g, 10.5); L('tb', 'gate', C.c5g, 13.1);
+  /* gate → actuators (diagonal) */
+  alpha(E(lt, .5), () => { const lit = lt >= 17; arrow(N3.gate[0] - 60, N3.gate[1] + NH / 2, N3.act[0] + 40, N3.act[1] - NH / 2, lit ? C.green : '#2E4A6B', lit ? 3 : 2); });
+  L('act', 'q', C.green, 17.7); L('q', 'rs', C.green, 18.5); L('rs', 'held', C.amber, 19.8); L('held', 'aud', C.tealD, 23.2);
+  for (const [k] of STEPS3) node(k, lt, on(k));
+  /* DROP stamp on the firewall */
+  if (lt > 3.2) alpha(E(lt, 3.2, .3), () => { ctx.save(); ctx.translate(N3.gw[0] + 62, N3.gw[1] - 70); ctx.rotate(-.12); rr(-58, -20, 116, 40, 8, hexA(C.red, .2), C.red, 3); tx('DROP', 0, 2, { s: 22, w: 900, a: 'center', b: 'middle', c: C.red }); ctx.restore(); });
+  /* approver */
+  if (lt > 21) alpha(E(lt, 21), () => {
+    const x = N3.held[0], y = N3.held[1] + NH / 2 + 30;
+    rr(x - 116, y - 18, 232, 40, 20, lt > 22.6 ? C.green : hexA(C.amber, .25), lt > 22.6 ? null : C.amber, 2);
+    tx(lt > 22.6 ? 'APPROVED · ot-oncall' : 'TOTP ' + typed('482 913', (lt - 21.4) / 1), x, y + 3, { s: 17, w: 800, a: 'center', b: 'middle', c: lt > 22.6 ? C.bg : C.white, f: MONO });
+  });
+  /* audit chain blocks */
+  if (lt > 23.6) for (let k = 0; k < 5; k++) alpha(E(lt, 23.8 + k * .3, .3), () => { const x = N3.aud[0] - 100 + k * 44, y = N3.aud[1] + NH / 2 + 18; rr(x, y, 34, 24, 4, hexA(C.tealD, .3), C.tealD, 1.5); if (k) line(x - 10, y + 12, x, y + 12, C.tealD, 2); });
+
+  /* --- Sentinel dock --- */
+  const dx = 1470, dw = 350;
+  alpha(E(lt, .4), () => {
+    rr(dx, 200, dw, 700, 14, C.panel, C.tealD, 3);
+    tx('Edge AI Sentinel', dx + 22, 240, { s: 21, w: 800 });
+    tx('edge-sentinel · console :8443', dx + 22, 264, { s: 14, c: C.muted });
+    const st = lt < 2.4 ? ['HEALTHY', C.green] : lt < 18 ? ['ATTACK', C.amber] : ['CONTAINED', C.green];
+    chip(dx + dw - 22 - tw(st[0], { s: 15, w: 800 }) - 30, 222, st[0], st[1], { s: 15, w: 800, c: C.bg });
+    line(dx + 20, 284, dx + dw - 20, 284, C.line, 1.5);
+    tx('RISK', dx + 22, 318, { s: 15, w: 700, c: C.muted });
+    const risk = Math.round(80 * E(lt, 8.6, 1.6));
+    tx(String(risk), dx + 22, 384, { s: 64, w: 800, f: MONO, c: risk > 60 ? C.red : risk > 0 ? C.amber : C.dim });
+    tx('threshold 60', dx + 140, 384, { s: 15, c: C.muted });
+    tx(lt < 2.4 ? '--' : 'T+' + Math.min(1.9, Math.max(0, (lt - 2.4) * .12)).toFixed(1) + ' s', dx + dw - 22, 318, { s: 22, w: 800, f: MONO, c: C.amber, a: 'right' });
+    tx('POLICY GATE', dx + 22, 428, { s: 15, w: 700, c: C.amber });
+    CHECKS.forEach((n, i) => {
+      const y = 460 + i * 34, ok = lt > 14 + i * .45;
+      alpha(lt > 13.6 ? 1 : .35, () => { if (ok) tick(dx + 32, y - 6, 18, C.green); else circ(dx + 32, y - 6, 6, null, C.dim, 2); tx(n, dx + 52, y, { s: 15.5, c: ok ? C.white : C.muted }); });
+    });
+    if (lt > 17.2) alpha(E(lt, 17.2, .4), () => { rr(dx + 22, 708, dw - 44, 40, 20, C.green); tx('ALLOW · TTL 30 min', dx + dw / 2, 734, { s: 18, w: 800, a: 'center', c: C.bg }); });
+    tx('TIER B', dx + 22, 786, { s: 15, w: 700, c: '#B79BFF' });
+    if (lt > 11) wrap(typed('Camera-7 probes the PLC gateway from a cloned SIM. Propose block_sim and hold_plc_writes for a person.', (lt - 11.3) / 3.5), dx + 22, 814, dw - 44, 23, { s: 16, c: C.ice });
+  });
+}
+
+/* ======================================================================
+   CHAPTER 4 · PROOF
+   ====================================================================== */
+function chProof(lt) {
+  header('Proof', 'Same code, same tests, on every target', lt);
+  const T = [
+    ['75', 'unit and integration tests', 'unit test suite', C.teal, 'verified on the build machine', 75],
+    ['10/10', 'security scenarios', 'scenario suite', C.teal, 'also the install acceptance test', 10],
+    ['100/100', 'scenario runs over 10 seeds', 'seeds 1-10', C.teal, 'verified on the build machine', 100],
+    ['19/19', 'console API checks, both attacks', 'end-to-end API check', C.teal, 'verified on the build machine', 19],
+    ['VERIFY', 'per workload: services, routes, ACLs', 'every VCF Workload checked after install', C.amber, 'runs on your target', 0],
+    ['AMX', 'Tier A INT8 on the Sentinel VM', 'AMX self-check', C.amber, 'runs on your hosts', 0]];
+  const tw3 = (1720 - 2 * 24) / 3;
+  T.forEach(([big, what, cmd, c, tag, n], i) => {
+    const x = 100 + (i % 3) * (tw3 + 24), y = 200 + Math.floor(i / 3) * 250, p = E(lt, .4 + i * .3, .6);
+    alpha(p, () => shift(0, 20 * (1 - p), () => {
+      rr(x, y, tw3, 226, 14, hexA(c, .08), c, 2.5);
+      let label = big;
+      if (n) { const v = Math.round(n * E(lt, .6 + i * .3, 1.6)); label = big.includes('/') ? `${v}/${n}` : String(v); }
+      tx(label, x + 28, y + 92, { s: 70, w: 800, f: MONO, c: c === C.teal ? C.white : C.amber });
+      tx(what, x + 28, y + 136, { s: 22, w: 700 });
+      tx(cmd, x + 28, y + 168, { s: 17, f: MONO, c: C.ice });
+      chip(x + 28, y + 184, tag, hexA(c, .22), { s: 14, stroke: c, hp: 10 });
+    }));
+  });
+  /* ladder */
+  alpha(E(lt, 3), () => {
+    const y = 716;
+    rr(100, y, 1720, 92, 14, C.panel, '#334155', 2);
+    tx('If the guard itself is attacked, it steps down, never up:', 128, y + 36, { s: 20, w: 700 });
+    const L = [['AUTONOMOUS', C.green], ['PROPOSALS', C.amber], ['MONITOR', '#F97316'], ['QUARANTINED', C.red]];
+    L.forEach(([l, c], k) => {
+      const x = 128 + k * 300, w = chip(x, y + 48, l, hexA(c, .22), { s: 17, stroke: c, f: MONO, hp: 12 });
+      if (k < 3) arrow(x + w + 12, y + 65, x + 284, y + 65, C.dim, 2.5);
+    });
+    tx('only a named approver with MFA restores', 1330, y + 70, { s: 18, c: C.ice });
+  });
+  alpha(E(lt, 6.5), () => {
+    const s = 'VCF Workloads on ESX hosts with VCF 9. One installer, one set of guard rails.';
+    tx(s, W / 2, 870, { s: 30, w: 700, a: 'center' });
+    tx('Booting the VCF Workloads on your ESX hosts is validated there: see the guide, part 11.', W / 2, 904, { s: 17, a: 'center', c: C.muted });
+  });
+}
+
+/* ======================================================================
+   TIMELINE
+   ====================================================================== */
+const CH = [
+  { k: 'THE SOLUTION STACK', draw: chStack },
+  { k: 'DEPLOY', draw: chDeploy },
+  { k: 'THE WATCH · CAMERA-7 COMPROMISED', draw: chWatch },
+  { k: 'PROOF', draw: chProof }
+];
+/* shots: [chapter, duration, caption]. Chapter time runs across its shots. */
+const SHOTS = [
+  [0, 4.5, 'ESX hosts protected by HyperArmor, managed by vCenter and NSX on VCF 9.'],
+  [0, 4, 'Five isolated zones, enforced above by vDefend DFW and IDPS; without vDefend, edge-gw uses nftables.'],
+  [0, 4, 'Six Ubuntu 24.04 VCF Workloads, one role each, all built from the same cloud-init seeds.'],
+  [0, 4, 'Open-source services inside the workloads: 5G core, MQTT, OpenVINO, ROS 2, OPA.'],
+  [0, 4.5, 'The Sentinel engine: collectors, Tier A on AMX, correlator, Tier B, policy gate, actuators.'],
+  [0, 4.5, 'On top: the private 5G cell, vision AI, robots, the PLC and the approvals console.'],
+  [0, 8, 'The Sentinel watch: one VCF Workload that reads copies of every signal and acts only through its gate.'],
+  [1, 9.2, 'With vDefend: Terraform clones the VCF Workloads and writes the NSX groups and DFW policies.'],
+  [1, 6.2, 'Without vDefend: the same VCF Workloads plus the edge-gw router, enforcing the zones in nftables.'],
+  [1, 5, 'VCF workloads: the Sentinel checks AMX and TDX; edge-5gc brings up the private 5G lab.'],
+  [1, 8.6, 'The acceptance run: post-install checks on every workload, then both live attacks.'],
+  [2, 6.4, 'Camera-7 probes the PLC gateway. The firewall drops it and the collectors copy the event.'],
+  [2, 6.8, 'Tier A flags the same 5G session on AMX. Two independent signals: risk 80.'],
+  [2, 4.4, 'Tier B writes the story. The gate runs seven checks: the playbook may act alone.'],
+  [2, 10.4, 'Quarantine and session release are automatic. Blocking the SIM waits for a named person.'],
+  [3, 10, 'The same tests run on the build machine, at install time and on every target.']
+];
+const START = []; let TOTAL = 0; for (const s of SHOTS) { START.push(TOTAL); TOTAL += s[1]; }
+const CHSTART = CH.map((_, c) => START[SHOTS.findIndex(s => s[0] === c)]);
+
+function captionBar(t, i) {
+  const [ch, d, cap] = SHOTS[i], lt = t - START[i];
+  ctx.fillStyle = '#071523'; ctx.fillRect(0, CAPTION_Y, W, H - CAPTION_Y);
+  line(0, CAPTION_Y, W, CAPTION_Y, C.line, 1);
+  tx(`${ch + 1} · ${CH[ch].k}`, 44, CAPTION_Y + 26, { s: 16, w: 700, c: C.teal });
+  alpha(Math.min(E(lt, 0, .35), 1 - E(lt, d - .3, .3)), () => tx(cap, 44, CAPTION_Y + 72, { s: 29, w: 600 }));
+  let x = 44; const w = W - 88 - 6 * (SHOTS.length - 1);
+  SHOTS.forEach((s, k) => {
+    const sw = w * s[1] / TOTAL;
+    rr(x, H - 40, sw, 6, 3, C.line);
+    const f = k < i ? 1 : k > i ? 0 : lt / d;
+    if (f > 0) rr(x, H - 40, sw * f, 6, 3, C.teal);
+    x += sw + 6;
+  });
+  tx('SCRIPTED ANIMATION', 44, H - 12, { s: 15, w: 700, c: C.amber });
+  tx('· Edge AI Sentinel 0.9.1 architecture, time compressed, not a live system', 222, H - 12, { s: 15, c: C.muted });
+  tx('Space pause · ← → steps · 1-4 chapter · F fullscreen · R restart', W - 44, H - 12, { s: 15, c: C.muted, a: 'right' });
+}
+
+function renderAt(t) {
+  t = ((t % TOTAL) + TOTAL) % TOTAL;
+  let i = SHOTS.length - 1; while (t < START[i]) i--;
+  const ch = SHOTS[i][0], clt = t - CHSTART[ch];
+  ctx.save();
+  background();
+  ctx.beginPath(); ctx.rect(0, 0, W, CAPTION_Y); ctx.clip();
+  /* chapter cross-fade */
+  const chEnd = ch + 1 < CH.length ? CHSTART[ch + 1] : TOTAL, cd = chEnd - CHSTART[ch];
+  alpha(Math.min(E(clt, 0, .5), 1 - E(clt, cd - .5, .5)), () => CH[ch].draw(clt));
+  ctx.restore();
+  captionBar(t, i);
+  if (paused && !CAPTURE) { rr(W - 170, CAPTION_Y + 14, 126, 34, 17, null, C.amber, 2); tx('PAUSED', W - 107, CAPTION_Y + 37, { s: 17, w: 700, a: 'center', c: C.amber }); }
+  return i;
+}
+
+/* ---------- sizing, keys, loop ---------- */
+let scale = 1;
+function size() {
+  scale = CAPTURE ? 1 : Math.min(innerWidth / W, innerHeight / H);
+  const k = CAPTURE ? 1 : Math.min(2, scale * (devicePixelRatio || 1));
+  cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+  cv.style.width = W * scale + 'px'; cv.style.height = H * scale + 'px';
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+}
+let t = 0, paused = false, last = performance.now();
+size(); addEventListener('resize', () => { size(); renderAt(t); });
+window.TOTAL = TOTAL; window.SHOTSTART = START; window.renderAt = renderAt; window.isDom = () => false;
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  let i = SHOTS.length - 1; while (t < START[i]) i--;
+  if (k === ' ') { paused = !paused; e.preventDefault(); }
+  else if (k === 'arrowright') t = START[(i + 1) % SHOTS.length];
+  else if (k === 'arrowleft') t = START[(i - 1 + SHOTS.length) % SHOTS.length];
+  else if (k === 'r') t = 0;
+  else if ('1234'.includes(k) && k) t = CHSTART[+k - 1];
+  else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  renderAt(t);
+});
+let idle_ = 0;
+addEventListener('mousemove', () => { document.body.style.cursor = 'default'; clearTimeout(idle_); idle_ = setTimeout(() => { document.body.style.cursor = 'none'; }, 2500); });
+if (CAPTURE) renderAt(0);
+else (function loop(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  if (!paused) t = (t + dt) % TOTAL;
+  renderAt(t);
+  requestAnimationFrame(loop);
+})(performance.now());
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+[Unit]
+Description=Edge AI Sentinel · inspection AI (OpenVINO on AMX)
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+User=sentinel
+WorkingDirectory=/opt/edge-sentinel
+EnvironmentFile=/etc/edge-sentinel/sentinel.env
+EnvironmentFile=-/etc/edge-sentinel/mqtt.env
+Environment=SENTINEL_MQTT_HOST=127.0.0.1
+ExecStart=/bin/sh -c 'SENTINEL_MQTT_USER=inspection SENTINEL_MQTT_PASSWORD=$MQTT_INSPECTION_PASSWORD MODELS_DIR=/opt/edge-sentinel/models exec /opt/edge-sentinel/.venv/bin/uvicorn apps.inspection.service:app --host 10.30.0.10 --port 8080'
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/edge-sentinel/var
+ProtectHome=yes
+PrivateTmp=yes
+
+
+[Install]
+WantedBy=multi-user.target

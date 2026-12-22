@@ -1,0 +1,12 @@
+[Unit]
+Description=Edge AI Sentinel · Tier B LLM (llama.cpp server, CPU/AMX)
+After=network-online.target
+
+[Service]
+User=sentinel
+ExecStart=/opt/llama.cpp/build/bin/llama-server -m @MODEL@ --host 127.0.0.1 --port 8080 -c 4096 -t 8 --alias sentinel-narrator
+Restart=on-failure
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

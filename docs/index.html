@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edge AI Sentinel · Self-preserving AI guard for private 5G, robots and OT</title>
+<meta name="description" content="Edge AI Sentinel: an AI guard for a private 5G plant that runs on Intel Xeon with AMX, reads only copies, and acts only through a policy gate. Open source, installable on Ubuntu VMs on VMware.">
+<style>
+  :root {
+    --bg: #0B1F33; --bg2: #0F2740; --panel: #12293F; --panel2: #183553; --line: #2E4A6B;
+    --ice: #C9E2F5; --muted: #8FA6BF; --dim: #5B7590; --white: #fff;
+    --teal: #00C2AE; --tealD: #00A896; --amber: #F59E0B; --red: #EF4444; --green: #22C55E;
+    --c5g: #8B5CF6; --cot: #F97316; --crob: #0EA5E9; --cai: #EC4899; --vcf: #3B82F6;
+    --mono: Consolas, "SFMono-Regular", Menlo, "Courier New", monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--white); font: 17px/1.55 var(--sans); }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+    background: radial-gradient(1200px 700px at 85% 0%, rgba(0,194,174,.13), transparent 70%),
+                radial-gradient(rgba(201,226,245,.05) 1.2px, transparent 1.2px) 0 0 / 40px 40px; }
+  a { color: var(--teal); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; border-radius: 4px; }
+  code, pre { font-family: var(--mono); }
+  code { background: rgba(201,226,245,.08); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font-size: .88em; color: var(--ice); }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 28px; }
+
+  /* nav */
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(7,21,35,.88); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; align-items: center; gap: 26px; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; color: var(--white); font-size: 18px; }
+  .brand:hover { text-decoration: none; }
+  .links { display: flex; gap: 22px; margin-left: auto; font-size: 15px; }
+  .links a { color: var(--ice); }
+  .gh { border: 1.5px solid var(--teal); border-radius: 18px; padding: 5px 14px; color: var(--teal) !important; font-weight: 600; }
+
+  /* hero */
+  header.hero { padding: 76px 0 40px; }
+  .kicker { color: var(--teal); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: 14px; }
+  h1 { font-size: clamp(38px, 5.4vw, 64px); line-height: 1.06; margin: 12px 0 18px; letter-spacing: -.01em; }
+  h1 em { font-style: normal; color: var(--teal); }
+  .lead { font-size: 21px; color: var(--ice); max-width: 820px; margin: 0 0 28px; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 24px; padding: 11px 22px; font-weight: 700; font-size: 16px; border: 2px solid var(--teal); color: var(--teal); background: transparent; cursor: pointer; }
+  .btn.p { background: var(--teal); color: var(--bg); }
+  .btn:hover { text-decoration: none; filter: brightness(1.1); }
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 30px; }
+  .tag { border: 1px solid var(--line); background: var(--panel); border-radius: 14px; padding: 3px 12px; font-size: 14px; color: var(--ice); }
+  .tag b { color: var(--white); }
+
+  /* motto band */
+  .motto { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 34px 0 8px; }
+  .motto div { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .motto b { display: block; font-size: 22px; }
+  .motto span { color: var(--muted); font-size: 15px; }
+  .motto .ai b { color: var(--c5g); } .motto .gate b { color: var(--amber); } .motto .esx b { color: var(--teal); }
+
+  section { padding: 56px 0 18px; scroll-margin-top: 62px; }
+  h2 { font-size: clamp(28px, 3.4vw, 40px); margin: 6px 0 12px; line-height: 1.15; }
+  .sub { color: var(--ice); max-width: 860px; margin: 0 0 26px; }
+
+  /* demo */
+  .frame { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; border: 2px solid var(--line); background: #050E18; box-shadow: 0 24px 70px rgba(0,0,0,.45); }
+  .frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .frame .play { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(closest-side, rgba(0,194,174,.18), rgba(5,14,24,.75)); border: 0; color: var(--white); cursor: pointer; font: 700 22px var(--sans); }
+  .frame .play span { display: inline-flex; align-items: center; gap: 14px; background: rgba(5,14,24,.85); border: 2px solid var(--teal); border-radius: 40px; padding: 14px 30px; }
+  .frame .play i { width: 0; height: 0; border-left: 18px solid var(--teal); border-top: 11px solid transparent; border-bottom: 11px solid transparent; }
+  .note { color: var(--muted); font-size: 14px; margin-top: 10px; }
+
+  /* stack */
+  .stack { display: grid; gap: 8px; }
+  .layer { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 10px; }
+  .layer > b { border-radius: 10px; padding: 10px 14px; font-size: 15px; background: #334155; display: flex; flex-direction: column; justify-content: center; }
+  .layer > b small { font-weight: 600; color: rgba(255,255,255,.8); font-size: 12.5px; }
+  .layer > div { border-radius: 10px; border: 1.5px solid var(--line); background: var(--panel); padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 15px; color: var(--ice); }
+  .chip { border-radius: 12px; padding: 2px 11px; border: 1px solid var(--line); background: var(--bg2); font-size: 14px; white-space: nowrap; color: var(--white); }
+  .l-app > b { background: var(--slate, #475569); } .l-eng > b { background: var(--tealD); } .l-eng > div { border-color: var(--teal); background: rgba(0,194,174,.07); }
+  .l-vm > b { background: #E95420; } .l-sec > div { border-color: var(--green); background: rgba(34,197,94,.07); }
+  .l-zone > div { border-color: rgba(245,158,11,.6); } .l-vcf > div { border-color: var(--crob); background: rgba(14,165,233,.07); }
+  .l-hv > div { border-color: var(--vcf); background: rgba(59,130,246,.08); }
+  .arrow { color: var(--dim); }
+  .gatechip { border-color: var(--amber); background: rgba(245,158,11,.14); }
+
+  /* cards */
+  .grid { display: grid; gap: 16px; }
+  .g2 { grid-template-columns: repeat(2, 1fr); } .g3 { grid-template-columns: repeat(3, 1fr); } .g4 { grid-template-columns: repeat(4, 1fr); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; }
+  .card h3 { margin: 0 0 8px; font-size: 20px; }
+  .card p { margin: 0; color: var(--ice); font-size: 15.5px; }
+  .card .k { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 6px; }
+  .flow { list-style: none; counter-reset: s; padding: 0; margin: 12px 0 0; }
+  .flow li { counter-increment: s; position: relative; padding: 0 0 10px 34px; color: var(--ice); font-size: 15.5px; }
+  .flow li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 23px; height: 23px; border-radius: 50%; background: var(--panel2); border: 1px solid var(--line); font-size: 12.5px; font-weight: 700; display: grid; place-items: center; color: var(--white); }
+  .flow li.auto::before { background: var(--green); color: var(--bg); border-color: var(--green); }
+  .flow li.person::before { background: var(--amber); color: var(--bg); border-color: var(--amber); }
+  .legend { display: flex; gap: 18px; font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+
+  /* ladder */
+  .ladder { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 6px 0 14px; }
+  .step { font: 700 15px var(--mono); border-radius: 16px; padding: 6px 16px; border: 2px solid; }
+  .ladder .arrow { font-size: 20px; }
+  .checks { columns: 2; gap: 26px; padding: 0; list-style: none; margin: 0; }
+  .checks li { break-inside: avoid; padding: 3px 0 3px 26px; position: relative; color: var(--ice); font-size: 15.5px; }
+  .checks li::before { content: "✓"; position: absolute; left: 0; color: var(--green); font-weight: 800; }
+  .scen { display: flex; flex-wrap: wrap; gap: 8px; }
+  .scen code { font-size: 14px; }
+
+  /* stats */
+  .stat b { display: block; font: 800 44px/1.1 var(--mono); color: var(--white); }
+  .stat span { color: var(--ice); font-size: 15px; }
+  .stat small { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; font-family: var(--mono); }
+
+  /* terminal */
+  .term { background: #0B0F14; border: 1px solid #334155; border-radius: 12px; overflow: hidden; }
+  .term .bar { background: #232A32; padding: 9px 14px; display: flex; align-items: center; gap: 8px; color: #B8C4CC; font-size: 14px; }
+  .term .bar i { width: 11px; height: 11px; border-radius: 50%; background: #59636C; }
+  .term .bar button { margin-left: auto; background: transparent; border: 1px solid #59636C; color: #B8C4CC; border-radius: 6px; padding: 3px 12px; cursor: pointer; font: 600 13px var(--sans); }
+  .term pre { margin: 0; padding: 18px 20px; overflow-x: auto; font-size: 14.5px; line-height: 1.7; color: #D7DEE5; }
+  .term .c { color: #7EE787; } .term .h { color: #8B97A3; }
+
+  /* tables */
+  .tbl { width: 100%; border-collapse: collapse; font-size: 15px; }
+  .tbl th { text-align: left; color: var(--muted); font-size: 13px; letter-spacing: .05em; text-transform: uppercase; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .tbl td { padding: 11px 12px; border-bottom: 1px solid rgba(46,74,107,.6); vertical-align: top; color: var(--ice); }
+  .tbl td:first-child { color: var(--white); font-weight: 600; }
+  .tbl code { white-space: nowrap; }
+  .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+
+  /* docs */
+  .doc { display: block; color: var(--white); transition: border-color .15s, transform .15s; }
+  .doc:hover { text-decoration: none; border-color: var(--teal); transform: translateY(-2px); }
+  .doc .k { color: var(--teal); }
+
+  /* status */
+  .ok h3 { color: var(--green); } .todo h3 { color: var(--amber); }
+  .ok ul, .todo ul { margin: 6px 0 0; padding-left: 20px; color: var(--ice); font-size: 15px; }
+  .ok li, .todo li { margin: 4px 0; }
+
+  footer { margin-top: 60px; border-top: 1px solid var(--line); padding: 28px 0 44px; color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 18px; justify-content: space-between; }
+
+  @media (max-width: 980px) {
+    .g3, .g4 { grid-template-columns: repeat(2, 1fr); }
+    .links a:not(.gh) { display: none; }
+  }
+  @media (max-width: 680px) {
+    .g2, .g3, .g4, .motto { grid-template-columns: 1fr; }
+    .layer { grid-template-columns: minmax(0, 1fr); }
+    .chip { white-space: normal; }
+    nav .wrap { padding: 0 16px; gap: 12px; }
+    .brand, .gh { white-space: nowrap; }
+    .brand { font-size: 16px; }
+    .gh { font-size: 14px; padding: 4px 12px; }
+    .checks { columns: 1; }
+    body { font-size: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .doc { transition: none; } }
+</style>
+</head>
+<body>
+
+<nav aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><path d="M13 1 25 5.5V14c0 7.4-5.2 12.6-12 15C6.2 26.6 1 21.4 1 14V5.5z" fill="#00C2AE"/><text x="13" y="19" text-anchor="middle" font-family="Segoe UI,Arial" font-weight="800" font-size="10" fill="#0B1F33">AI</text></svg>
+      Edge AI Sentinel
+    </a>
+    <div class="links">
+      <a href="#tour">Tour</a>
+      <a href="#how">How it works</a>
+      <a href="#guard">Guard rails</a>
+      <a href="#start">Quick start</a>
+      <a href="#deploy">Deploy</a>
+      <a href="#docs">Docs</a>
+      <a class="gh" data-repo="" href="https://github.com/sorami68/edge-ai-sentinel-repo">View on GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<main id="top">
+<header class="hero">
+  <div class="wrap">
+    <div class="kicker">Open source · Apache-2.0 · v0.9.1</div>
+    <h1>An AI guard for private 5G, robots and OT, <em>secured at every layer</em></h1>
+    <p class="lead">Edge AI Sentinel watches a plant's private 5G, vision AI, ROS 2 robots and industrial controllers. It reads only copies of the traffic, scores every event on Intel Xeon AMX cores, and acts only through a policy gate. Wider actions wait for a named person.</p>
+    <div class="cta">
+      <a class="btn p" href="#start">Run it in 5 minutes</a>
+      <a class="btn" href="https://sorami68.github.io/edge-ai-sentinel/" target="_blank" rel="noopener">Watch the event demo</a>
+      <a class="btn" href="Edge-AI-Sentinel-Install-Deploy-Test-Guide.docx" download>Install guide (Word)</a>
+    </div>
+    <div class="tags" aria-label="Built with">
+      <span class="tag"><b>Ubuntu 24.04</b> VMs</span><span class="tag"><b>VMware</b> ESX · VCF 9</span><span class="tag"><b>vDefend</b> DFW · IDPS</span>
+      <span class="tag"><b>Open5GS</b> + UERANSIM</span><span class="tag"><b>OpenVINO</b> INT8 on AMX</span><span class="tag"><b>ROS 2</b> Jazzy</span>
+      <span class="tag"><b>OPA</b> / Rego</span><span class="tag"><b>MQTT</b></span><span class="tag"><b>Terraform</b></span>
+    </div>
+    <div class="motto">
+      <div class="ai"><b>AI proposes.</b><span>Small models score events in milliseconds; a language model explains escalations.</span></div>
+      <div class="gate"><b>The gate decides.</b><span>Seven checks on every action. At most one reversible step on its own.</span></div>
+      <div class="esx"><b>ESX enforces.</b><span>vDefend, NSX and HyperArmor keep enforcing even if the Sentinel stops.</span></div>
+    </div>
+  </div>
+</header>
+
+<section id="tour">
+  <div class="wrap">
+    <div class="kicker">Animated tour</div>
+    <h2>From hypervisor to application, in under two minutes</h2>
+    <p class="sub">The solution stack layer by layer, the deployment on ESX hosts, and one attack traced through every software component. A scripted animation, not a live system.</p>
+    <div class="frame">
+      <button class="play" id="play" aria-label="Play the animated tour"><span><i></i>Play the tour</span></button>
+    </div>
+    <p class="note">Keys inside the tour: Space pause · ← → steps · 1-4 chapter · F fullscreen. <a href="demo/edge-ai-sentinel-solution-stack-demo.html" target="_blank" rel="noopener">Open it in its own tab</a>.
+      The full 11-minute narrated event demo, with the HyperArmor and vDefend consoles: <a href="https://sorami68.github.io/edge-ai-sentinel/" target="_blank" rel="noopener">sorami68.github.io/edge-ai-sentinel</a>.</p>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="kicker">How it works</div>
+    <h2>One watcher, eight layers</h2>
+    <p class="sub">Every layer below the Sentinel enforces on its own. The Sentinel adds correlation and a story, and its only way to act is through the gate.</p>
+    <div class="stack" role="list">
+      <div class="layer l-app" role="listitem"><b>Applications<small>plant + watch</small></b><div><span class="chip">Private 5G cell</span><span class="chip">Vision inspection</span><span class="chip">AMR fleet</span><span class="chip">PLC-3 · OT</span><span class="chip">Console · approvals</span><span class="chip">Edge AI Sentinel</span></div></div>
+      <div class="layer l-eng" role="listitem"><b>Sentinel engine<small>AI guard</small></b><div><span class="chip">Collectors</span><span class="arrow">→</span><span class="chip">MQTT bus · copies only</span><span class="arrow">→</span><span class="chip">Tier A · AMX INT8</span><span class="arrow">→</span><span class="chip">Correlator</span><span class="arrow">→</span><span class="chip">Tier B LLM</span><span class="arrow">→</span><span class="chip gatechip">Policy gate · 7 checks + OPA</span><span class="arrow">→</span><span class="chip">Actuators</span></div></div>
+      <div class="layer" role="listitem"><b>Platform<small>open source</small></b><div><span class="chip">Open5GS + MongoDB</span><span class="chip">UERANSIM</span><span class="chip">Mosquitto + ACLs</span><span class="chip">nftables</span><span class="chip">Suricata</span><span class="chip">OpenVINO + NNCF</span><span class="chip">PyTorch CPU</span><span class="chip">ROS 2 · SROS2</span><span class="chip">OPA</span></div></div>
+      <div class="layer l-vm" role="listitem"><b>VCF workloads<small>Ubuntu 24.04 LTS</small></b><div><span class="chip">edge-gw</span><span class="chip">edge-sentinel · TDX</span><span class="chip">edge-5gc</span><span class="chip">edge-apps</span><span class="chip">edge-ot</span><span class="chip">edge-robotcell (optional)</span></div></div>
+      <div class="layer l-sec" role="listitem"><b>Security<small>vDefend</small></b><div>Distributed firewall and IDPS on every vNIC · rules 3001 · 3103 · 3104 · 3105 · SG-Quarantine owned by the Sentinel. Without vDefend, edge-gw enforces in nftables.</div></div>
+      <div class="layer l-zone" role="listitem"><b>Network<small>5 zones</small></b><div><span class="chip">mgmt 10.10.0.0/24</span><span class="chip">core 10.10.4.0/24</span><span class="chip">apps 10.30.0.0/24</span><span class="chip">ot 10.20.1.0/24</span><span class="chip">robot 10.60.9.0/24</span></div></div>
+      <div class="layer l-vcf" role="listitem"><b>Management<small>VCF 9.x</small></b><div>vCenter + NSX · one segment per zone · content library · Terraform builds the VMs, groups and policies.</div></div>
+      <div class="layer l-hv" role="listitem"><b>Hypervisor<small>VMware ESX</small></b><div><span class="chip">ESX hosts · Xeon 6 with AMX · TDX confidential VM</span><span class="chip">HyperArmor · blocks VM escape, host shell, root</span></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="attacks">
+  <div class="wrap">
+    <div class="kicker">Two live attacks, end to end</div>
+    <h2>Contained in seconds, decided by people</h2>
+    <div class="legend"><span><i style="background:var(--green)"></i>automatic, through the gate</span><span><i style="background:var(--amber)"></i>waits for a named approver</span></div>
+    <div class="grid g2" style="margin-top:14px">
+      <div class="card">
+        <div class="k" style="color:var(--cai)">Attack 1 · camera</div>
+        <h3>Camera-7 compromised on private 5G</h3>
+        <ol class="flow">
+          <li>Probes the PLC gateway; DFW rule 3103 drops every probe.</li>
+          <li>The 5G user-plane model flags the same session; a cloned SIM and an out-of-envelope PLC write add context.</li>
+          <li>Two independent signals: risk ≈ 80.</li>
+          <li class="auto">Gate ALLOW: <code>quarantine_ip</code> (TTL 30 min) + <code>release_session</code>.</li>
+          <li class="person">Tier B proposes <code>block_sim</code>, <code>hold_plc_writes</code>; a person approves with TOTP.</li>
+        </ol>
+      </div>
+      <div class="card">
+        <div class="k" style="color:var(--crob)">Attack 2 · robot</div>
+        <h3>Hijacked SMF steers AMR-2</h3>
+        <ol class="flow">
+          <li>One PFCP forwarding rule is rewritten toward a rogue relay, on an allowed path.</li>
+          <li>Unsigned commands reach AMR-2; it leaves its corridor.</li>
+          <li>PFCP sensor + robot-telemetry model + UPF flows: risk ≈ 74–82.</li>
+          <li class="auto">Gate ALLOW: <code>safe_stop_robot</code> + <code>release_session</code>.</li>
+          <li class="person">Tier B proposes SMF failover, VM quarantine tag, cell rekey; a person approves.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="guard">
+  <div class="wrap">
+    <div class="kicker">Guard rails</div>
+    <h2>It can lose autonomy, never take it</h2>
+    <div class="grid g2">
+      <div class="card">
+        <h3>Self-preservation ladder</h3>
+        <div class="ladder" aria-label="Autonomy levels, highest to lowest">
+          <span class="step" style="color:var(--green)">AUTONOMOUS</span><span class="arrow">→</span>
+          <span class="step" style="color:var(--amber)">PROPOSALS</span><span class="arrow">→</span>
+          <span class="step" style="color:var(--cot)">MONITOR</span><span class="arrow">→</span>
+          <span class="step" style="color:var(--red)">QUARANTINED</span>
+        </div>
+        <p>Forged data, alert floods, a tampered model or a failed hardware attestation step it down. Only a named approver with MFA brings it back up. Every decision lands in an HMAC-signed, hash-chained audit log.</p>
+      </div>
+      <div class="card">
+        <h3>The policy gate's seven checks</h3>
+        <ul class="checks">
+          <li>Proposer attested and signed</li><li>Prompt screened, no injection</li><li>Typed action in the allow-list</li>
+          <li>Single target, reversible, with TTL</li><li>Two independent signals</li><li>Rate limit and circuit breaker</li><li>Autonomy level permits</li>
+        </ul>
+        <p style="margin-top:10px">An optional OPA/Rego co-signer must agree; if it cannot be reached, the gate fails closed.</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>Ten scenarios run as executable tests, including attacks on the guard itself</h3>
+      <div class="scen" style="margin-top:10px">
+        <code>baseline</code><code>camera_compromise</code><code>smf_hijack</code><code>detector_tamper</code><code>alert_burst</code>
+        <code>prompt_injection</code><code>llm_overreach</code><code>single_signal</code><code>attestation_fail</code><code>ttl_expiry</code>
+      </div>
+    </div>
+    <div class="grid g4" style="margin-top:16px">
+      <div class="card stat"><b>75</b><span>unit and integration tests</span><small>pytest -q</small></div>
+      <div class="card stat"><b>10/10</b><span>security scenarios</span><small>sentinel scenario run all</small></div>
+      <div class="card stat"><b>100/100</b><span>scenario runs over 10 seeds</span><small>seeds 1–10</small></div>
+      <div class="card stat"><b>19/19</b><span>console API checks, both attacks</span><small>deploy/e2e_check.py</small></div>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <div class="kicker">Quick start</div>
+    <h2>Any machine, five minutes, no 5G needed</h2>
+    <p class="sub">Trains the Tier A models, runs the scenarios and tests, and starts the console. Its buttons replay both demo attacks.</p>
+    <div class="term">
+      <div class="bar"><i></i><i></i><i></i><span style="margin-left:10px">terminal</span><button type="button" id="copy">Copy</button></div>
+<pre id="qs"><span class="c">python -m venv .venv &amp;&amp; . .venv/bin/activate</span>        <span class="h"># Windows: .venv\Scripts\activate</span>
+<span class="c">pip install torch --index-url https://download.pytorch.org/whl/cpu</span>
+<span class="c">pip install -e ".[serve,amx,train,test]"</span>
+<span class="c">export SENTINEL_ATTESTATION=simulated</span>                 <span class="h"># no TDX on a laptop</span>
+
+<span class="c">python -m training.train_tier_a --quick</span>               <span class="h"># ~1 min: autoencoders -> ONNX -> OpenVINO INT8, signed</span>
+<span class="c">sentinel scenario run all</span>                             <span class="h"># 10/10 security scenarios</span>
+<span class="c">pytest -q</span>                                             <span class="h"># 75 tests</span>
+<span class="c">sentinel serve</span>                                        <span class="h"># console on http://127.0.0.1:8443</span>
+<span class="c">sentinel amx-check</span>                                    <span class="h"># is AMX visible to this VM?</span></pre>
+    </div>
+  </div>
+</section>
+
+<section id="deploy">
+  <div class="wrap">
+    <div class="kicker">Deploy</div>
+    <h2>The same installer on every target</h2>
+    <p class="sub">The end-to-end solution runs as Ubuntu 24.04 VMs. Each one installs its role with the same installer and runs the same acceptance checks.</p>
+    <div class="scroll">
+      <table class="tbl">
+        <thead><tr><th>Target</th><th>How</th><th>Guide</th></tr></thead>
+        <tbody>
+          <tr><td>VCF 9 multi-VM · NSX DFW · TDX Sentinel VM</td><td><code>deploy/vcf/terraform</code>: 5 Ubuntu VMs via cloud-init, NSX groups and policies</td><td><a data-src="docs/DEPLOY-VCF.md" href="DEPLOY-VCF.md">DEPLOY-VCF</a></td></tr>
+          <tr><td>VCF / ESX without vDefend</td><td>edge-gw router VM enforces in nftables · <code>deploy/vcf/terraform-gateway</code></td><td><a data-src="docs/DEPLOY-VIRTUAL.md" href="DEPLOY-VIRTUAL.md">DEPLOY-VIRTUAL</a></td></tr>
+          <tr><td>VMware Workstation · one PC</td><td><code>python deploy/virtual/edgelab.py seed</code> → <code>up</code> → <code>e2e</code></td><td><a data-src="docs/DEPLOY-VIRTUAL.md" href="DEPLOY-VIRTUAL.md">DEPLOY-VIRTUAL</a></td></tr>
+          <tr><td>VMware Fusion · one Mac (Intel or Apple silicon)</td><td><code>edgelab.py seed --size small</code> → <code>netsetup</code> → <code>up</code> → <code>e2e</code></td><td><a data-src="docs/DEPLOY-VIRTUAL.md" href="DEPLOY-VIRTUAL.md">DEPLOY-VIRTUAL</a></td></tr>
+          <tr><td>Ubuntu, one box, real private 5G lab</td><td><code>sudo deploy/ubuntu/install.sh --profile lab --with-suricata</code></td><td><a data-src="docs/DEPLOY-UBUNTU.md" href="DEPLOY-UBUNTU.md">DEPLOY-UBUNTU</a></td></tr>
+          <tr><td>VCF VKS / any Kubernetes</td><td><code>helm install edge-sentinel deploy/helm/edge-sentinel</code></td><td><a data-src="docs/DEPLOY-VCF.md" href="DEPLOY-VCF.md">DEPLOY-VCF</a></td></tr>
+          <tr><td>Containers on one VM</td><td><code>docker compose -f deploy/docker/docker-compose.yml up -d</code></td><td><a data-src="docs/DEPLOY-UBUNTU.md" href="DEPLOY-UBUNTU.md">DEPLOY-UBUNTU</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="docs">
+  <div class="wrap">
+    <div class="kicker">Documentation</div>
+    <h2>Read more</h2>
+    <div class="grid g3">
+      <a class="card doc" href="Edge-AI-Sentinel-Install-Deploy-Test-Guide.docx" download><div class="k">Word · step by step</div><h3>Install, deploy and test guide</h3><p>Prerequisites, every deployment target, the acceptance run, drills, troubleshooting.</p></a>
+      <a class="card doc" data-src="docs/ARCHITECTURE.md" href="ARCHITECTURE.md"><div class="k">Design</div><h3>Architecture</h3><p>Data flow, evidence groups, risk scoring, the gate, the ladder and trust boundaries.</p></a>
+      <a class="card doc" data-src="docs/SECURITY-SCENARIOS.md" href="SECURITY-SCENARIOS.md"><div class="k">Threats</div><h3>Security scenarios</h3><p>The scenario catalogue, MITRE ATT&amp;CK for ICS and FiGHT mapping, live drills.</p></a>
+      <a class="card doc" data-src="docs/TRAINING.md" href="TRAINING.md"><div class="k">Models</div><h3>Training</h3><p>PyTorch anywhere, OpenVINO INT8 on AMX, LLM LoRA, LeRobot.</p></a>
+      <a class="card doc" data-src="docs/DEPLOY-VCF.md" href="DEPLOY-VCF.md"><div class="k">Deploy</div><h3>VMware Cloud Foundation</h3><p>Terraform, NSX groups and DFW policies, TDX and AMX checks, VKS.</p></a>
+      <a class="card doc" data-src="README.md" href="../README.md"><div class="k">Repository</div><h3>README</h3><p>Component map, both attacks in detail, and what is verified so far.</p></a>
+    </div>
+  </div>
+</section>
+
+<section id="status">
+  <div class="wrap">
+    <div class="kicker">Honest status</div>
+    <h2>What is verified, and what is not yet</h2>
+    <div class="grid g2">
+      <div class="card ok">
+        <h3>Verified on the build machine</h3>
+        <ul>
+          <li>Training (torch and NumPy backends), ONNX, OpenVINO and NNCF INT8 export</li>
+          <li>The 10 scenarios over 10 seeds, and 75 unit and integration tests</li>
+          <li>The VM builder: seed ISOs, per-role secrets, VMX patching for Workstation and Fusion</li>
+          <li><code>terraform validate</code> on both VCF configurations</li>
+        </ul>
+      </div>
+      <div class="card todo">
+        <h3>To validate on your target</h3>
+        <ul>
+          <li>Booting the VMs and <code>terraform apply</code> on real hosts</li>
+          <li>The Ubuntu installer and the 5G lab, ROS 2 and Gazebo</li>
+          <li>TDX attestation on real hardware, and AMX performance figures</li>
+          <li>LLM fine-tuning and serving, NSX, VKS and Helm</li>
+        </ul>
+      </div>
+    </div>
+    <p class="note">The first install on each target runs the scenario suite as its acceptance test.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Edge AI Sentinel · Apache-2.0 · a reference implementation for labs and proofs of concept</span>
+    <span><a data-src="SECURITY.md" href="../SECURITY.md">Security policy</a> · <a data-src="CONTRIBUTING.md" href="../CONTRIBUTING.md">Contributing</a> · <a data-src="CHANGELOG.md" href="../CHANGELOG.md">Changelog</a></span>
+  </div>
+</footer>
+
+<script>
+/* Served from the web (GitHub Pages or anywhere else): document links open in the repository, where Markdown renders.
+   Opened from a checkout (file://), the relative links are used as they are. */
+const REPO = 'https://github.com/sorami68/edge-ai-sentinel-repo', BRANCH = 'main';
+(() => {
+  if (location.protocol.startsWith('http')) {
+    document.querySelectorAll('a[data-src]').forEach(a => { a.href = `${REPO}/blob/${BRANCH}/${a.dataset.src}`; });
+  }
+  document.querySelectorAll('a[data-repo]').forEach(a => { a.href = REPO; });
+  /* the tour loads only on request: it is a full-screen canvas animation */
+  const play = document.getElementById('play');
+  play.addEventListener('click', () => {
+    const f = document.createElement('iframe');
+    f.src = 'demo/edge-ai-sentinel-solution-stack-demo.html';
+    f.title = 'Edge AI Sentinel animated tour'; f.allow = 'fullscreen'; f.setAttribute('allowfullscreen', '');
+    play.replaceWith(f); f.focus();
+  });
+  const copy = document.getElementById('copy');
+  copy.addEventListener('click', async () => {
+    const lines = document.getElementById('qs').innerText.split('\n').map(l => l.replace(/\s+#.*$/, '').trimEnd()).filter(Boolean);
+    try { await navigator.clipboard.writeText(lines.join('\n')); copy.textContent = 'Copied'; }
+    catch { copy.textContent = 'Select and copy'; }
+    setTimeout(() => { copy.textContent = 'Copy'; }, 1800);
+  });
+})();
+</script>
+</body>
+</html>

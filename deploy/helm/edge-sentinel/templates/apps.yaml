@@ -1,0 +1,115 @@
+{{- if .Values.mosquitto.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: edge-sentinel-mqtt }
+spec:
+  selector: { matchLabels: { app: edge-sentinel-mqtt } }
+  template:
+    metadata: { labels: { app: edge-sentinel-mqtt } }
+    spec:
+      containers:
+        - name: mosquitto
+          image: {{ .Values.mosquitto.image }}
+          ports: [{ containerPort: 1883 }]
+          volumeMounts: [{ name: c, mountPath: /mosquitto/config/mosquitto.conf, subPath: mosquitto.conf }]
+      volumes: [{ name: c, configMap: { name: edge-sentinel-config } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: edge-sentinel-mqtt }
+spec:
+  selector: { app: edge-sentinel-mqtt }
+  ports: [{ port: 1883 }]
+{{- end }}
+{{- if .Values.opa.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: edge-sentinel-opa }
+spec:
+  selector: { matchLabels: { app: edge-sentinel-opa } }
+  template:
+    metadata: { labels: { app: edge-sentinel-opa } }
+    spec:
+      containers:
+        - name: opa
+          image: {{ .Values.opa.image }}
+          args: ["run", "--server", "--addr", "0.0.0.0:8181", "/policy/gate.rego"]
+          ports: [{ containerPort: 8181 }]
+          volumeMounts: [{ name: p, mountPath: /policy }]
+      volumes: [{ name: p, configMap: { name: edge-sentinel-opa-policy } }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: edge-sentinel-opa-policy }
+data:
+  gate.rego: |
+{{ .Files.Get "files/gate.rego" | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: edge-sentinel-opa }
+spec:
+  selector: { app: edge-sentinel-opa }
+  ports: [{ port: 8181 }]
+{{- end }}
+{{- if .Values.inspection.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: edge-inspection }
+spec:
+  replicas: {{ .Values.inspection.replicas }}
+  selector: { matchLabels: { app: edge-inspection } }
+  template:
+    metadata: { labels: { app: edge-inspection, role: producer } }
+    spec:
+      {{- include "es.pod" . | nindent 6 }}
+      containers:
+        - name: inspection
+          {{- include "es.ctr" . | nindent 10 }}
+          command: ["uvicorn", "apps.inspection.service:app", "--host", "0.0.0.0", "--port", "8080"]
+          ports: [{ containerPort: 8080 }]
+          resources: { requests: { cpu: "4", memory: 4Gi }, limits: { cpu: "4", memory: 4Gi } }
+      volumes:
+        - { name: config, configMap: { name: edge-sentinel-config } }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: edge-inspection }
+spec:
+  type: LoadBalancer         # NSX/Avi load balancer on VKS: expose at the 10.30.0.10 VIP for the cameras
+  selector: { app: edge-inspection }
+  ports: [{ port: 8080 }]
+{{- end }}
+{{- if .Values.fleet.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: edge-fleet }
+spec:
+  selector: { matchLabels: { app: edge-fleet } }
+  template:
+    metadata: { labels: { app: edge-fleet, role: producer } }
+    spec:
+      {{- include "es.pod" . | nindent 6 }}
+      containers:
+        - name: fleet
+          {{- include "es.ctr" . | nindent 10 }}
+            - { name: cellkey, mountPath: /etc/sentinel, readOnly: true }
+          command: ["uvicorn", "apps.amr.fleet_manager:app", "--host", "0.0.0.0", "--port", "8088"]
+          ports: [{ containerPort: 8088 }, { containerPort: 7402, protocol: UDP }]
+      volumes:
+        - { name: config, configMap: { name: edge-sentinel-config } }
+        - { name: tmp, emptyDir: {} }
+        - { name: cellkey, secret: { secretName: edge-sentinel-cellkey } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: edge-fleet }
+spec:
+  type: LoadBalancer         # VIP 10.30.0.20 for the robots
+  selector: { app: edge-fleet }
+  ports: [{ port: 8088, name: rest }, { port: 7402, protocol: UDP, name: telemetry }]
+{{- end }}

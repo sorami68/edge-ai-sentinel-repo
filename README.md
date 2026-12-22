@@ -2,7 +2,7 @@
 
 Self-preserving, secured edge AI for a private 5G plant: vision AI, ROS 2 robots and OT, watched by an AI guard that runs on Intel Xeon with AMX and acts only through a policy gate.
 
-> **[Animated tour of the solution stack](docs/demo/edge-ai-sentinel-solution-stack-demo.html)** (open the file in a browser) · **[Installation, deployment and testing guide (Word)](docs/Edge-AI-Sentinel-Install-Deploy-Test-Guide.docx)**
+> **[Animated tour: the Edge AI Sentinel event demo](https://sorami68.github.io/edge-ai-sentinel/)** · **[Project page](https://github.com/sorami68/edge-ai-sentinel-repo/blob/main/docs/index.html)** · **[Installation, deployment and testing guide (Word)](docs/Edge-AI-Sentinel-Install-Deploy-Test-Guide.docx)**
 
 ## What this is
 

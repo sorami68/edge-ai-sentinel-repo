@@ -1,0 +1,18 @@
+[Unit]
+Description=Edge AI Sentinel · quarantine helper on edge-gw (add/del/get one IPv4 in nft set quarantine4)
+After=network-online.target nftables.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/edge-sentinel/sentinel.env
+ExecStart=/opt/edge-sentinel/.venv/bin/python /usr/local/sbin/sentinel-seg-helper --listen 10.10.0.1:7444 --allow 10.10.0.21 --protect 10.10.4.21
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target

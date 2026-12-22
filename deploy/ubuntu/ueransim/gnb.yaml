@@ -1,0 +1,15 @@
+# UERANSIM gNB (gnb-1) inside netns "ran"; N2/N3 toward the host at 10.10.3.1
+mcc: '999'
+mnc: '70'
+nci: '0x000000010'
+idLength: 32
+tac: 1
+linkIp: 10.10.3.11
+ngapIp: 10.10.3.11
+gtpIp: 10.10.3.11
+amfConfigs:
+  - address: 10.10.3.1
+    port: 38412
+slices:
+  - sst: 1
+ignoreStreamIds: true

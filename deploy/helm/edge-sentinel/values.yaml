@@ -1,0 +1,30 @@
+image:
+  repository: registry.example.local/edge-sentinel
+  tag: "0.9"
+  pullPolicy: IfNotPresent
+
+# Pin pods to AMX-capable nodes (label your workers: kubectl label node <n> feature.node.kubernetes.io/cpu-cpuid.AMXINT8=true
+# or install Node Feature Discovery, which sets that label automatically)
+nodeSelector:
+  feature.node.kubernetes.io/cpu-cpuid.AMXINT8: "true"
+
+sentinel:
+  live: true
+  startLevel: 1            # MONITOR until a named approver unlocks autonomy after the live baseline
+  resources:
+    requests: { cpu: "4", memory: 8Gi }
+    limits: { cpu: "4", memory: 8Gi }     # equal requests/limits = Guaranteed QoS (static CPU manager pins cores)
+  # adapters: on VCF the Sentinel talks to NSX; 5G actions go to the RAN helper on the 5GC VM
+  adapters: { segmentation: nsx, fiveg: open5gs, fleet: http }
+  nsxManager: https://nsx.example.local
+  ranHelper: tcp://10.10.4.21:7443
+
+secrets:
+  # create beforehand:  kubectl create secret generic edge-sentinel-secrets --from-env-file=sentinel.env
+  existingSecret: edge-sentinel-secrets
+
+inspection: { enabled: true, replicas: 1 }
+fleet: { enabled: true }
+opa: { enabled: true, image: openpolicyagent/opa:latest }
+mosquitto: { enabled: true, image: eclipse-mosquitto:2 }
+syslog: { enabled: true, nodePort: 30514 }

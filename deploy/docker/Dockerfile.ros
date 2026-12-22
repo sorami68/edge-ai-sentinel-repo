@@ -1,0 +1,13 @@
+# Robot cell image: ROS 2 Jazzy + sentinel_amr (AMR nodes + fleet bridge).
+#   docker build -f deploy/docker/Dockerfile.ros -t edge-sentinel-ros:0.9 .
+FROM ros:jazzy-ros-base
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip python3-numpy python3-yaml \
+    && pip3 install --break-system-packages paho-mqtt && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/edge-sentinel
+COPY edgesentinel ./edgesentinel
+COPY apps ./apps
+COPY config ./config
+RUN mkdir -p /opt/ws/src && ln -s /opt/edge-sentinel/apps/amr/ros2/sentinel_amr /opt/ws/src/sentinel_amr \
+ && . /opt/ros/jazzy/setup.sh && cd /opt/ws && colcon build
+ENV SENTINEL_ADDON=/opt/edge-sentinel
+CMD ["bash", "-c", "source /opt/ros/jazzy/setup.bash && source /opt/ws/install/setup.bash && ros2 launch sentinel_amr amr_cell.launch.py"]

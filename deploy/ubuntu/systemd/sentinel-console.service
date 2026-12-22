@@ -1,0 +1,26 @@
+[Unit]
+Description=Edge AI Sentinel · console, gate and Tier A engine (live)
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+User=sentinel
+WorkingDirectory=/opt/edge-sentinel
+EnvironmentFile=/etc/edge-sentinel/sentinel.env
+EnvironmentFile=-/etc/edge-sentinel/mqtt.env
+Environment=SENTINEL_MQTT_HOST=127.0.0.1
+ExecStart=/bin/sh -c 'SENTINEL_MQTT_USER=sentinel SENTINEL_MQTT_PASSWORD=$MQTT_SENTINEL_PASSWORD exec /opt/edge-sentinel/.venv/bin/sentinel serve --live --host 127.0.0.1 --port 8443'
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/edge-sentinel/var
+ProtectHome=yes
+PrivateTmp=yes
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+SupplementaryGroups=sentinel
+ReadWritePaths=-/run/sentinel-ran.sock
+
+[Install]
+WantedBy=multi-user.target

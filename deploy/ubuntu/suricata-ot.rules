@@ -1,0 +1,5 @@
+# Edge Sentinel OT rules for Suricata on the UPF N6 side (ogstun / ogstun2)
+alert tcp 10.45.0.0/16 any -> any 502 (msg:"SENTINEL OT Modbus from a camera"; flow:to_server; sid:9100001; rev:1; classtype:attempted-recon; priority:1;)
+alert tcp 10.45.0.0/16 any -> any [102,2404,20000,44818,4840,47808] (msg:"SENTINEL OT protocol port from a camera"; flags:S; sid:9100002; rev:1; classtype:attempted-recon; priority:1;)
+alert tcp 10.45.0.0/16 any -> any any (msg:"SENTINEL TCP scan from a camera"; flags:S; threshold:type both, track by_src, count 10, seconds 5; sid:9100003; rev:1; classtype:attempted-recon; priority:2;)
+alert udp !10.30.0.20 any -> 10.60.8.0/24 7401 (msg:"SENTINEL robot command from a non-fleet source"; sid:9100010; rev:1; classtype:policy-violation; priority:1;)

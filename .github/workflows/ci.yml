@@ -1,0 +1,60 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    env:
+      SENTINEL_ATTESTATION: simulated          # no TDX on CI runners
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install (NumPy backend, no torch/OpenVINO on CI)
+        run: pip install -e ".[serve,test]" pycdlib
+      - name: Unit and integration tests
+        run: pytest -q
+      - name: Train Tier A (quick) and run the 10 security scenarios
+        run: |
+          python -m training.train_tier_a --quick
+          sentinel scenario run all
+      - name: VM builder dry run (Workstation, Fusion Intel, Fusion Apple silicon)
+        run: |
+          for c in "workstation amd64" "fusion amd64" "fusion arm64"; do
+            set -- $c
+            python deploy/virtual/edgelab.py seed --out /tmp/lab-$1-$2 --hypervisor $1 --arch $2 \
+              --size small --uplink 172.16.111.100/24,172.16.111.2
+          done
+
+  policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: open-policy-agent/setup-opa@v2
+        with:
+          version: latest
+      - run: opa test deploy/opa -v
+
+  infra:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: terraform validate (VCF with vDefend, VCF/ESX without)
+        run: |
+          for d in deploy/vcf/terraform deploy/vcf/terraform-gateway; do
+            terraform -chdir=$d init -backend=false -input=false
+            terraform -chdir=$d validate
+          done
+      - uses: azure/setup-helm@v4
+      - run: helm lint deploy/helm/edge-sentinel
+      - name: shellcheck (errors only)
+        run: shellcheck -S error deploy/ubuntu/*.sh deploy/ubuntu/lib/*.sh

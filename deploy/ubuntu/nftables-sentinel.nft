@@ -1,0 +1,26 @@
+# Plain-Ubuntu stand-in for vDefend DFW in the lab (on VCF, NSX DFW does this in every vNIC).
+# Rule 3103: cameras may reach only the inspection AI and the recorder. Rule 3104: robots only the fleet manager.
+# @quarantine4 is the Sentinel's emergency set (adapter: nftables). Drops are logged for the collector.
+table inet sentinel {
+  set quarantine4 { type ipv4_addr; }
+
+  chain input {
+    type filter hook input priority -10; policy accept;
+    ip saddr @quarantine4 counter drop
+    iifname "ogstun" ip daddr { 10.30.0.10, 10.30.0.11 } accept
+    iifname "ogstun" ct state established,related accept
+    iifname "ogstun" log prefix "SENTINEL-DROP rule=3103 " level info counter drop
+    iifname "ogstun2" ip daddr 10.30.0.20 udp dport 7402 accept
+    iifname "ogstun2" ct state established,related accept
+    iifname "ogstun2" log prefix "SENTINEL-DROP rule=3104 " level info counter drop
+  }
+  chain forward {
+    type filter hook forward priority -10; policy accept;
+    ip saddr @quarantine4 counter drop
+    ip daddr @quarantine4 counter drop
+  }
+  chain output {
+    type filter hook output priority -10; policy accept;
+    ip daddr @quarantine4 counter drop
+  }
+}

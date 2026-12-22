@@ -1,0 +1,22 @@
+# Only producers may reach the bus; only the Sentinel may reach OPA; the console is ClusterIP (port-forward or ingress).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: edge-sentinel-mqtt }
+spec:
+  podSelector: { matchLabels: { app: edge-sentinel-mqtt } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { role: sentinel } }
+        - podSelector: { matchLabels: { role: producer } }
+      ports: [{ port: 1883 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: edge-sentinel-opa }
+spec:
+  podSelector: { matchLabels: { app: edge-sentinel-opa } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { role: sentinel } } }]
+      ports: [{ port: 8181 }]

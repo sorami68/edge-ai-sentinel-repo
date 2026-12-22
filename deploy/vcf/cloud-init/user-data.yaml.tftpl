@@ -1,0 +1,45 @@
+#cloud-config
+# Rendered by deploy/vcf/terraform (templatefile). Role: ${profile}
+hostname: ${hostname}
+users:
+  - name: ubuntu
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys: ["${ssh_key}"]
+ssh_pwauth: false
+package_update: true
+packages: [git, curl, rsync, open-vm-tools]
+write_files:
+  - path: /etc/netplan/60-edge.yaml
+    permissions: "0600"
+    content: |
+      network:
+        version: 2
+        ethernets:
+          edge0:
+            match: {name: "en*"}
+            set-name: edge0
+            addresses: [${join(", ", ips)}]
+            routes: [{to: default, via: ${gateway}}]
+            nameservers: {addresses: [${join(",", dns)}]}
+  - path: /etc/edge-sentinel/sentinel.env
+    permissions: "0640"
+    content: |
+      SENTINEL_CONFIG=/etc/edge-sentinel/plant.yaml
+      SENTINEL_HOME=/opt/edge-sentinel
+%{ for k, v in env ~}
+      ${k}=${v}
+%{ endfor ~}
+  - path: /etc/edge-sentinel/mqtt.env
+    permissions: "0640"
+    content: |
+%{ for k, v in mqtt ~}
+      ${k}=${v}
+%{ endfor ~}
+      SENTINEL_MQTT_HOST=${env.SENTINEL_MQTT_HOST}
+runcmd:
+  - netplan apply
+  - git clone --branch ${repo_ref} --depth 1 ${repo_url} /root/edge-sentinel-src
+  - bash /root/edge-sentinel-src/deploy/ubuntu/install.sh --profile ${profile} --segmentation nsx --llm ${llm} > /var/log/edge-sentinel-install.log 2>&1
+  - echo "edge-sentinel ${profile} done" > /etc/motd
