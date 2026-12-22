@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+build/
+dist/
+
+# Generated at install / training time (models are trained and signed on each target)
+var/
+models/*
+!models/README.md
+training/runs/
+outputs/
+
+# Secrets and per-lab output: never commit
+deploy/virtual/out/
+deploy/docker/.env
+*.key
+*.pem
+*.crt
+sentinel.env
+mqtt.env
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+crash.log
+
+# VM images and seeds
+*.iso
+*.ova
+*.vmdk
+*.img
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+~$*
+
+# export marker (tools/export_github.py)
+.exported-from-sentinel-addon
